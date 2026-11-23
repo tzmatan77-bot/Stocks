@@ -33,8 +33,9 @@ import { InstitutionalToolsHub } from './components/InstitutionalToolsHub';
 import { PremarketNewsIntelligence } from './components/PremarketNewsIntelligence';
 import { ExtendedHoursTracker } from './components/ExtendedHoursTracker';
 import { RightSidebarNav } from './components/RightSidebarNav';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { SupportedLanguage, SUPPORTED_LANGUAGES, translations } from './i18n';
-import { RefreshCw, Menu } from 'lucide-react';
+import { RefreshCw, Menu, Search, Home, Award, Briefcase, Star, Calendar } from 'lucide-react';
 
 const INITIAL_WATCHLIST: WatchlistItem[] = [
   {
@@ -109,6 +110,7 @@ export default function App() {
   });
 
   const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('MOATGUARD_SIDEBAR_COLLAPSED_V1') === 'true';
@@ -225,6 +227,18 @@ export default function App() {
     }
   }, [activeTab]);
 
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const [isLiveStreaming, setIsLiveStreaming] = useState(true);
   const [lastQuotesSyncTime, setLastQuotesSyncTime] = useState<number>(Date.now());
   const [isSyncingQuotes, setIsSyncingQuotes] = useState(false);
@@ -331,8 +345,9 @@ export default function App() {
         tickerSet.add(selectedStockForModal.ticker.toUpperCase().trim());
       }
 
-      // 5. Common market compounders & frequently monitored mega-caps
+      // 5. Common market compounders, macro index ETFs & frequently monitored mega-caps
       const commonMegaCaps = [
+        'SPY', 'QQQ', 'DIA', 'IWM',
         'MCD', 'COST', 'NVDA', 'AAPL', 'MSFT', 'UNH', 'GOOGL', 'GOOG', 'V', 'MA',
         'AMZN', 'META', 'TSLA', 'LLY', 'AVGO', 'TXN', 'SPGI', 'ISRG',
         'KO', 'PEP', 'PG', 'WMT', 'HD', 'JPM', 'BLK', 'BRK.B', 'MNST',
@@ -859,9 +874,9 @@ export default function App() {
   const top5List = stocks.slice(0, 5);
   const pageTitleMap: Record<string, { he: string; en: string }> = {
     home: { he: 'סקירה ראשית', en: 'Overview' },
-    premarket_session: { he: 'טרום-מסחר לייב (Pre-Market)', en: 'Live Pre-Market Trading' },
-    afterhours_session: { he: 'מסחר לאחר סגירה לייב (After-Hours)', en: 'Live After-Hours Trading' },
-    premarket: { he: 'חדשות יומיות וניתוח תגובה', en: 'Daily News & Reaction Analysis' },
+    premarket_session: { he: 'טרום-מסחר', en: 'Pre-Market' },
+    afterhours_session: { he: 'מסחר לאחר סגירה', en: 'After-Hours' },
+    premarket: { he: 'חדשות יומיות וניתוח תגובה', en: 'Daily News & Reactions' },
     top10: { he: 'גלאי מניות השוק', en: 'Market Screener' },
     portfolio: { he: 'תיק אישי', en: 'Personal Portfolio' },
     watchlist: { he: 'רשימת מעקב', en: 'Watchlist' },
@@ -875,7 +890,7 @@ export default function App() {
     yield: { he: 'תשואת בעלי מניות', en: 'Shareholder Yield' },
     compmap: { he: 'מפת חפיר תחרותית', en: 'Competitive Map' },
     thesismonitor: { he: 'בקרת תזה ויומן', en: 'Thesis Monitor' },
-    quarterly: { he: 'דוחות רבעוניים וניתוח SEC', en: 'Quarterly Reports & Analysis' },
+    quarterly: { he: 'דוחות רבעוניים SEC', en: 'Quarterly Reports' },
     macro: { he: 'מבחן לחץ מאקרו', en: 'Macro Stress Test' },
     terminal: { he: 'מסוף מחקר', en: 'Market Terminal' },
     print: { he: 'מזכר השקעה להדפסה', en: 'Investment Memo' },
@@ -890,12 +905,13 @@ export default function App() {
   }, [currentPageTitle]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-cyan-500/30 selection:text-cyan-200">
+    <div className="min-h-screen obsidian-canvas text-slate-100 font-sans selection:bg-sky-500/30 selection:text-sky-100">
       {/* Navigation Sidebar (Desktop Fixed + Mobile Drawer) */}
       <RightSidebarNav
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onSearchTicker={handleSearchTicker}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         isSearching={isSearching}
         onSelectStock={handleSelectQuickTicker}
         onLaunchStockTool={handleLaunchStockTool}
@@ -916,28 +932,29 @@ export default function App() {
 
       {/* Main Content Area: accommodates sidebar width cleanly in both RTL and LTR */}
       <div
-        className={`transition-all duration-200 ${
+        className={`transition-all duration-200 pb-16 md:pb-0 ${
           isSidebarCollapsed
             ? 'rtl:md:mr-16 ltr:md:ml-16'
-            : 'rtl:md:mr-64 ltr:md:ml-64'
+            : 'rtl:md:mr-60 ltr:md:ml-60'
         }`}
       >
-        {/* Clean Top Context Header Bar */}
-        <header className="h-14 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur sticky top-0 z-20 px-4 sm:px-6 flex items-center justify-between gap-4">
+        {/* Clean 3-Zone Electric Obsidian Glass Top Bar */}
+        <header className="h-14 border-b border-sky-400/[0.11] bg-[#07090E]/82 backdrop-blur-xl sticky top-0 z-20 px-4 sm:px-6 flex items-center justify-between gap-4">
+          {/* Zone 1: Menu (mobile) + Page Context */}
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setIsMobileNavOpen(true)}
-              className="md:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer shrink-0"
+              className="md:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.06] transition cursor-pointer shrink-0"
               aria-label={currentLang === 'he' ? 'פתח תפריט' : 'Open menu'}
             >
               <Menu className="w-5 h-5" />
             </button>
 
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="font-bold text-white truncate">{currentPageTitle}</span>
-              <span className="hidden sm:inline text-slate-600">·</span>
-              <span className="hidden sm:inline text-xs text-slate-400 font-mono truncate">
+              <span className="font-semibold text-white truncate whitespace-nowrap">{currentPageTitle}</span>
+              <span className="hidden lg:inline text-slate-600" aria-hidden="true">·</span>
+              <span className="hidden lg:inline text-xs text-slate-500 font-mono num-ltr whitespace-nowrap">
                 {currentLang === 'he'
                   ? `עודכן ${new Date(lastQuotesSyncTime).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`
                   : `Synced ${new Date(lastQuotesSyncTime).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`}
@@ -945,21 +962,49 @@ export default function App() {
             </div>
           </div>
 
+          {/* Zone 2: Unified Global Search Trigger */}
+          <button
+            type="button"
+            onClick={() => setIsCommandPaletteOpen(true)}
+            className="hidden sm:flex items-center justify-between gap-3 w-full max-w-sm px-3 py-1.5 rounded-lg bg-[#0D1118]/90 hover:bg-[#121824] border border-slate-400/[0.13] hover:border-sky-400/40 text-xs text-slate-400 hover:text-slate-100 transition cursor-pointer shadow-[inset_0_1px_0_rgba(56,189,248,0.1)]"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 text-sky-400/80 shrink-0" />
+              <span className="truncate">
+                {currentLang === 'he' ? 'חיפוש מניה (NVDA, UNH, WDC) או כלי...' : 'Search stock (NVDA, UNH, WDC) or tool...'}
+              </span>
+            </span>
+            <kbd className="font-mono text-[10px] text-sky-300/80 bg-sky-500/[0.08] border border-sky-400/20 px-1.5 py-0.5 rounded shrink-0 num-ltr">
+              ⌘K
+            </kbd>
+          </button>
+
+          {/* Zone 3: Single Primary Action */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsCommandPaletteOpen(true)}
+              className="sm:hidden p-2 rounded-lg bg-[#0D1118] border border-white/[0.1] text-slate-300 hover:text-white transition cursor-pointer"
+              aria-label={currentLang === 'he' ? 'חיפוש' : 'Search'}
+            >
+              <Search className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={handleManualRefreshPrices}
               disabled={isSyncingQuotes}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="px-3 py-1.5 rounded-lg bg-[#0D1118] hover:bg-[#121824] border border-slate-400/[0.14] hover:border-sky-400/40 text-slate-200 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isSyncingQuotes ? 'animate-spin' : ''}`} />
-              <span>{isSyncingQuotes ? (currentLang === 'he' ? 'מסנכרן...' : 'Syncing...') : (currentLang === 'he' ? 'רענן מחירים' : 'Refresh Prices')}</span>
+              <RefreshCw className={`w-3.5 h-3.5 text-[#00D8FF] ${isSyncingQuotes ? 'animate-spin' : ''}`} />
+              <span className="hidden xs:inline">
+                {isSyncingQuotes ? (currentLang === 'he' ? 'מסנכרן...' : 'Syncing...') : (currentLang === 'he' ? 'רענן מחירים' : 'Refresh')}
+              </span>
             </button>
           </div>
         </header>
 
         {searchAlert && (
-          <div className="max-w-3xl mx-auto mt-3 px-4 py-2.5 rounded-xl bg-rose-950/90 border border-rose-700 text-rose-200 text-xs font-mono flex items-center justify-between gap-3">
+          <div className="max-w-3xl mx-auto mt-3 px-4 py-2.5 rounded-xl bg-rose-950/90 border border-rose-700/80 text-rose-200 text-xs flex items-center justify-between gap-3">
             <span>{searchAlert}</span>
             <button onClick={() => setSearchAlert(null)} className="text-rose-400 hover:text-white cursor-pointer">×</button>
           </div>
@@ -976,6 +1021,7 @@ export default function App() {
             onSelectStock={handleSelectStockForModal}
             onOpenDeepDive={handleOpenDeepDive}
             onNavigateTab={(tabId) => setActiveTab(tabId)}
+            onSearchTicker={handleSearchTicker}
             onSearchPrompt={(query) => {
               setScreenerInitialSearch(query);
               setActiveTab('top10');
@@ -1287,14 +1333,57 @@ export default function App() {
         livePrice={stockForPortfolioModal ? livePrices[stockForPortfolioModal.ticker]?.price : undefined}
       />
 
-      {/* Professional Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-8 text-xs text-slate-500 font-mono">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+      {/* Unified Command Palette Modal (Cmd+K) */}
+      <CommandPaletteModal
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        stocks={stocks}
+        livePrices={livePrices}
+        onSelectTicker={handleSelectQuickTicker}
+        onNavigateTab={(tabId) => setActiveTab(tabId)}
+        isSearching={isSearching}
+        currentLang={currentLang}
+      />
+
+      {/* Compact Mobile Bottom Tab Bar (<= 15% mobile viewport cap) */}
+      <nav
+        aria-label={currentLang === 'he' ? 'ניווט מהיר בנייד' : 'Mobile Navigation'}
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-[#090C12]/95 backdrop-blur-xl border-t border-sky-400/[0.12] px-2 grid grid-cols-5 items-center"
+      >
+        {[
+          { id: 'home', label: currentLang === 'he' ? 'בית' : 'Home', icon: Home },
+          { id: 'top10', label: currentLang === 'he' ? 'גלאי' : 'Screen', icon: Award },
+          { id: 'portfolio', label: currentLang === 'he' ? 'תיק' : 'Portfolio', icon: Briefcase },
+          { id: 'watchlist', label: currentLang === 'he' ? 'מעקב' : 'Watch', icon: Star },
+          { id: 'earnings', label: currentLang === 'he' ? 'דוחות' : 'Earnings', icon: Calendar },
+        ].map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg transition cursor-pointer ${
+                isActive ? 'text-[#00D8FF]' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span className="text-[10px] font-medium whitespace-nowrap">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Clean Minimal Footer */}
+      <footer className="border-t border-white/[0.06] bg-[#07090E]/80 py-6 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-slate-400">
-            <span className="font-bold text-white">MoatGuard PRO</span>
-            <span>• {t.footerCopyright}</span>
+            <span className="font-semibold text-slate-200">MoatGuard</span>
+            <span aria-hidden="true">·</span>
+            <span>{t.footerCopyright}</span>
           </div>
-          <span>{t.footerSources}</span>
+          <span className="text-slate-500">{t.footerSources}</span>
         </div>
       </footer>
       </div>

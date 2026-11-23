@@ -253,75 +253,70 @@ ${report.deepAnalysis.keyQuotesHe[0] || report.deepAnalysis.keyQuotes[0]}
   );
 
   return (
-    <div className="space-y-6">
-      {/* Flagship Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-950/60 to-slate-900 border border-indigo-900/40 p-5 sm:p-6 shadow-xl">
-        <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-mono font-bold flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                DAILY EARNINGS RADAR
-              </span>
-              <span className="px-2 py-0.5 rounded bg-indigo-900/60 text-indigo-300 text-xs font-mono">
-                {isHe ? 'מעקב יומי שוטף 24/7' : 'Daily 24/7 Tracking'}
-              </span>
+    <div className="space-y-5 animate-fadeIn">
+      {/* Clean Electric Obsidian Earnings Header */}
+      <div className="luxury-surface rounded-xl p-5">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <span>{isHe ? 'יומן דוחות רשמי · Nasdaq & SEC' : 'Official Earnings Schedule · Nasdaq & SEC'}</span>
               {portfolioReportsCount > 0 && (
-                <span className="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 text-xs font-mono flex items-center gap-1">
-                  <Briefcase className="w-3 h-3 text-emerald-400" />
-                  <span>{portfolioReportsCount} {isHe ? 'דוחות מניות מהתיק שלך' : 'in your portfolio'}</span>
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-400 font-medium">
+                    {portfolioReportsCount} {isHe ? 'דוחות ממניות התיק שלך' : 'in your portfolio'}
+                  </span>
+                </>
               )}
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2.5">
-              <Calendar className="w-6 h-6 text-indigo-400 shrink-0" />
-              <span>{isHe ? 'יומן דוחות כספיים יומי וניתוח מעמיק ב-AI' : 'Daily Earnings Hub & Deep AI Teardowns'}</span>
+            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight text-balance">
+              {isHe ? 'יומן דוחות כספיים וניתוח SEC' : 'Earnings Calendar & SEC Report Teardowns'}
             </h1>
 
-            <p className="text-xs sm:text-sm text-slate-300 max-w-3xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-400 max-w-3xl leading-relaxed">
               {isHe
-                ? 'מעקב יומיומי בזמן אמת אחר כל החברות המדווחות: לפני פתיחת המסחר (BMO) ולאחר הסגירה (AMC). כולל בדיקת Beat/Miss, רווח למניה מול קונצנזוס, עדכון תחזיות שנתיות (Guidance), ניתוח מרווחים ותקציר שיחות ועידה לכל דוח.'
-                : 'Real-time daily tracking of reporting equities: Before Market Open (BMO) and After Close (AMC). Detailed EPS/Revenue Beat/Miss meters, forward guidance adjustments, and deep institutional AI teardowns.'}
+                ? 'מעקב אחר חברות המדווחות לפני הפתיחה (BMO) ולאחר הסגירה (AMC), כולל השוואת רווח למניה והכנסות מול קונצנזוס וניתוח דוחות SEC.'
+                : 'Track companies reporting Before Market Open (BMO) and After Market Close (AMC), with EPS/revenue consensus and SEC teardowns.'}
             </p>
           </div>
 
-          {/* Quick Instant Ticker Search Form */}
+          {/* Instant Ticker Report Search */}
           <div className="w-full lg:w-auto shrink-0 space-y-2">
             <form onSubmit={handleAnalyzeCustomStock} className="flex items-center gap-2">
               <div className="relative flex-1 sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 rtl:right-3 rtl:left-auto top-3" />
+                <Search className="w-4 h-4 text-sky-400/80 absolute left-3 rtl:right-3 rtl:left-auto top-2.5" />
                 <input
                   type="text"
                   value={customTickerInput}
                   onChange={(e) => setCustomTickerInput(e.target.value)}
-                  placeholder={isHe ? 'הקלד טיקר לניתוח דוח (למשל BE, TSLA)...' : 'Analyze any report (e.g. BE, TSLA)...'}
-                  className="w-full pl-9 rtl:pr-9 rtl:pl-3 pr-3 py-2 bg-slate-950/80 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none focus:border-indigo-400 font-mono"
+                  placeholder={isHe ? 'הקלד סימול לניתוח דוח SEC (לדוגמה NVDA)...' : 'Analyze any SEC report (e.g. NVDA)...'}
+                  className="w-full pl-9 rtl:pr-9 rtl:pl-3 pr-3 py-2 bg-[#07090E] border border-slate-400/[0.15] rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#00D8FF]/70"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isAnalyzingCustomTicker || !customTickerInput.trim()}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold font-mono transition flex items-center gap-1.5 cursor-pointer shrink-0 shadow-md shadow-indigo-600/20"
+                className="px-3.5 py-2 rounded-lg btn-electric disabled:opacity-50 text-xs flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 {isAnalyzingCustomTicker ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <FileText className="w-3.5 h-3.5" />
                 )}
                 <span>{isHe ? 'נתח דוח' : 'Analyze'}</span>
               </button>
             </form>
 
-            <div className="flex items-center justify-between text-[11px] text-slate-400 px-1 font-mono">
-              <span>{isHe ? 'רענון מחירים אוטומטי' : 'Auto Quotes'}</span>
+            <div className="flex items-center justify-end text-[11px] text-slate-400 px-1">
               <button
+                type="button"
                 onClick={fetchDailyEarnings}
                 disabled={isLoading}
-                className="hover:text-cyan-400 flex items-center gap-1 cursor-pointer transition"
+                className="hover:text-cyan-400 flex items-center gap-1.5 cursor-pointer transition"
               >
-                <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
-                <span>{isHe ? 'סנכרן לוח יומי' : 'Sync Schedule'}</span>
+                <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin text-cyan-400' : ''}`} />
+                <span>{isHe ? 'סנכרן לוח דוחות' : 'Sync Schedule'}</span>
               </button>
             </div>
           </div>
@@ -329,183 +324,86 @@ ${report.deepAnalysis.keyQuotesHe[0] || report.deepAnalysis.keyQuotes[0]}
       </div>
 
       {/* Primary Daily Filters & Timing Controls */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3 shadow-sm">
+      <div className="luxury-surface rounded-xl p-4 space-y-3">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
-          {/* Day Category Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
-            <button
-              onClick={() => setActiveDayTab('TODAY')}
-              className={`px-3.5 py-2 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                activeDayTab === 'TODAY'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                  : 'bg-slate-800 text-slate-300 hover:text-white'
-              }`}
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-300" />
-              <span>{isHe ? 'היום (Today)' : 'Today'}</span>
-              <span className="px-1.5 py-0.2 rounded bg-indigo-950 text-[10px] text-indigo-200 border border-indigo-700">
-                {todayCount}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveDayTab('TOMORROW')}
-              className={`px-3 py-2 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                activeDayTab === 'TOMORROW'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                  : 'bg-slate-800 text-slate-300 hover:text-white'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{isHe ? 'מחר (Tomorrow)' : 'Tomorrow'}</span>
-              <span className="px-1.5 py-0.2 rounded bg-slate-900 text-[10px] text-slate-300">
-                {tomorrowCount}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveDayTab('THIS_WEEK')}
-              className={`px-3 py-2 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                activeDayTab === 'THIS_WEEK'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                  : 'bg-slate-800 text-slate-300 hover:text-white'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5 text-purple-400" />
-              <span>{isHe ? 'השבוע (This Week)' : 'This Week'}</span>
-            </button>
-
-            <button
-              onClick={() => setActiveDayTab('ALL')}
-              className={`px-3 py-2 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                activeDayTab === 'ALL'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                  : 'bg-slate-800 text-slate-300 hover:text-white'
-              }`}
-            >
-              <span>{isHe ? 'כל עונת הדוחות' : 'All Reports'}</span>
-              <span className="px-1.5 py-0.2 rounded bg-slate-900 text-[10px] text-slate-300">
-                {events.length}
-              </span>
-            </button>
+          {/* Day Category Segmented Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {[
+              { id: 'TODAY' as const, labelHe: 'היום', labelEn: 'Today', count: todayCount },
+              { id: 'TOMORROW' as const, labelHe: 'מחר', labelEn: 'Tomorrow', count: tomorrowCount },
+              { id: 'THIS_WEEK' as const, labelHe: 'השבוע', labelEn: 'This Week', count: undefined },
+              { id: 'ALL' as const, labelHe: 'כל הדוחות', labelEn: 'All Reports', count: events.length },
+            ].map((tab) => {
+              const active = activeDayTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveDayTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'tab-electric-active font-semibold'
+                      : 'bg-[#07090E] text-slate-300 hover:text-white border border-white/[0.08]'
+                  }`}
+                >
+                  <span>{isHe ? tab.labelHe : tab.labelEn}</span>
+                  {typeof tab.count === 'number' && (
+                    <span className={`font-mono num-ltr text-[11px] ${active ? 'text-sky-200' : 'text-slate-500'}`}>
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {/* Secondary Filters: Timing & Portfolio Toggle */}
-          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-            {/* Portfolio Filter Toggle */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
+              type="button"
               onClick={() => setOnlyPortfolio((prev) => !prev)}
-              className={`px-3 py-1.5 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer border ${
+              className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 cursor-pointer border whitespace-nowrap ${
                 onlyPortfolio
-                  ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                  : 'bg-slate-800/80 text-slate-300 hover:text-white border-slate-700'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                  : 'bg-[#090B0F] text-slate-300 hover:text-white border-white/[0.08]'
               }`}
             >
-              <Briefcase className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{isHe ? 'מניות התיק שלי בלבד' : 'My Portfolio Only'}</span>
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>{isHe ? 'מניות התיק בלבד' : 'Portfolio Only'}</span>
             </button>
 
             {/* Timing filter (All, BMO, AMC) */}
-            <div className="flex items-center rounded-lg bg-slate-950 p-0.5 border border-slate-800">
-              <button
-                onClick={() => setFilterTiming('ALL')}
-                className={`px-2.5 py-1 rounded text-[11px] font-bold transition cursor-pointer ${
-                  filterTiming === 'ALL' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {isHe ? 'הכל' : 'All'}
-              </button>
-              <button
-                onClick={() => setFilterTiming('BMO')}
-                className={`px-2.5 py-1 rounded text-[11px] font-bold transition flex items-center gap-1 cursor-pointer ${
-                  filterTiming === 'BMO' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-                title={isHe ? 'לפני פתיחת המסחר' : 'Before Market Open'}
-              >
-                <Sun className="w-3 h-3 text-amber-400" />
-                <span>BMO</span>
-              </button>
-              <button
-                onClick={() => setFilterTiming('AMC')}
-                className={`px-2.5 py-1 rounded text-[11px] font-bold transition flex items-center gap-1 cursor-pointer ${
-                  filterTiming === 'AMC' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-                title={isHe ? 'לאחר סגירת המסחר' : 'After Market Close'}
-              >
-                <Moon className="w-3 h-3 text-indigo-400" />
-                <span>AMC</span>
-              </button>
+            <div className="flex items-center rounded-lg bg-[#090B0F] p-0.5 border border-white/[0.08]">
+              {[
+                { id: 'ALL' as const, label: isHe ? 'הכל' : 'All' },
+                { id: 'BMO' as const, label: 'BMO' },
+                { id: 'AMC' as const, label: 'AMC' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFilterTiming(opt.id)}
+                  className={`px-2.5 py-1 rounded text-[11px] font-medium transition cursor-pointer ${
+                    filterTiming === opt.id ? 'bg-white/[0.1] text-white font-semibold' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
-
-            {/* Live Sync Button */}
-            <button
-              onClick={fetchDailyEarnings}
-              disabled={isLoading}
-              className="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title={isHe ? 'סנכרון דוחות חי מול דיווחי SEC ומחירי שוק' : 'Live Sync earnings calendar and quotes'}
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isLoading ? 'animate-spin text-amber-400' : ''}`} />
-              <span>{isLoading ? (isHe ? 'מסנכרן...' : 'Syncing...') : (isHe ? 'סנכרון דוחות חי' : 'Live Sync')}</span>
-            </button>
           </div>
         </div>
 
         {/* Quick Search within calendar */}
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 rtl:right-3 rtl:left-auto top-2.5" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 rtl:right-3 rtl:left-auto top-2.5" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={isHe ? 'סינון מהיר לפי טיקר (כגון BE, TSLA), שם חברה או ענף...' : 'Filter by ticker (e.g. BE, TSLA), company, or sector...'}
-            className="w-full pl-8 rtl:pr-8 rtl:pl-3 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 font-mono"
+            placeholder={isHe ? 'סנן לפי סימול, שם חברה או סקטור...' : 'Filter by ticker, company, or sector...'}
+            className="w-full pl-8 rtl:pr-8 rtl:pl-3 pr-3 py-1.5 bg-[#090B0F] border border-white/[0.08] rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
           />
-        </div>
-
-        {/* Quick Trending / High-Profile Movers Bar */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] font-mono">
-          <span className="text-slate-400 flex items-center gap-1 shrink-0">
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span className="font-bold">{isHe ? 'דוחות מבוקשים היום:' : 'Trending Today:'}</span>
-          </span>
-          {[
-            { ticker: 'BE', name: isHe ? "BE (בלום אנרג'י)" : 'BE (Bloom Energy)', badge: isHe ? '⚡ חשמל ל-AI' : '⚡ AI Power', highlight: true },
-            { ticker: 'TSLA', name: isHe ? 'TSLA (טסלה)' : 'TSLA (Tesla)', badge: isHe ? 'רובוטקסי' : 'Robotaxi' },
-            { ticker: 'SOFI', name: isHe ? 'SOFI (סופי)' : 'SOFI', badge: isHe ? 'פינטק' : 'Fintech' },
-            { ticker: 'GOOGL', name: isHe ? 'GOOGL (גוגל)' : 'GOOGL', badge: 'Cloud AI' },
-            { ticker: 'IBM', name: 'IBM', badge: 'watsonx' },
-            { ticker: 'LRN', name: isHe ? 'LRN (סטריד)' : 'LRN', badge: isHe ? 'חינוך' : 'Education' },
-            { ticker: 'LRCX', name: isHe ? 'LRCX (לאם)' : 'LRCX', badge: 'HBM WFE' },
-            { ticker: 'NEE', name: isHe ? 'NEE (נקסטארה)' : 'NEE', badge: isHe ? 'חשמל ירוק' : 'Green Power' },
-            { ticker: 'VLO', name: isHe ? 'VLO (ולרו)' : 'VLO', badge: isHe ? 'זיקוק' : 'Refining' },
-            { ticker: 'T', name: 'T (AT&T)', badge: '5G / Fiber' },
-          ].map((item) => {
-            const found = events.find((e) => e.ticker === item.ticker);
-            return (
-              <button
-                key={item.ticker}
-                type="button"
-                onClick={() => {
-                  if (found) {
-                    setSelectedReportForAnalysis(found);
-                  } else {
-                    setSearchQuery(item.ticker);
-                  }
-                }}
-                className={`px-2.5 py-1 rounded-lg transition flex items-center gap-1.5 cursor-pointer border ${
-                  item.highlight
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 hover:bg-amber-500/30 ring-1 ring-amber-500/30'
-                    : 'bg-slate-800/90 text-slate-300 border-slate-700 hover:bg-slate-700 hover:text-white'
-                }`}
-                title={isHe ? `פתח ניתוח דוח מלא עבור ${item.name}` : `Open full report analysis for ${item.name}`}
-              >
-                <span className="font-bold">{item.name}</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-950/80 text-cyan-300 border border-slate-700/80">
-                  {item.badge}
-                </span>
-              </button>
-            );
-          })}
         </div>
       </div>
 

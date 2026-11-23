@@ -318,39 +318,38 @@ export const AutoTop10Scanner: React.FC<AutoTop10ScannerProps> = ({
   };
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      {/* Top Scanner Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950/50 to-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
-        <div className="absolute -right-16 -top-16 w-80 h-80 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold mb-2">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{isHe ? 'גלאי מניות השוק – סריקת מניות איכות בזמן אמת' : 'Market Stock Screener & Leaderboard'}</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {isHe ? 'גלאי מניות השוק (S&P 500 ו-NASDAQ): מניות האיכות המובילות לשנתיים הקרובות (FY2)' : 'Market Stock Screener: Top Compounders (Next 2 Years / FY2)'}
+    <div className="space-y-5 animate-fadeIn">
+      {/* Clean Electric Obsidian Screener Header */}
+      <div className="luxury-surface rounded-xl p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight text-balance">
+              {isHe ? 'גלאי מניות השוק — S&P 500 ו-NASDAQ' : 'Market Stock Screener — S&P 500 & NASDAQ'}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-3xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-400 max-w-3xl leading-relaxed">
               {isHe
-                ? 'גלאי מניות השוק סורק ומדרג את מניות העילית מכלל השוק בארה"ב (S&P 500 ו-Nasdaq) לפי 30 כללי איכות, חפיר כלכלי, תשואת הון ROIC ותחזית צמיחה ותשואה לשנתיים (FY2).'
-                : 'Market stock screener screening moat durability, ROIC return on capital, 2-year runway, and per-share value creation across S&P 500 & NASDAQ.'}
+                ? 'סריקה ודירוג מניות ארה״ב לפי חפיר כלכלי, תשואת הון (ROIC), דוחות SEC רשמיים ושווי הוגן מחושב.'
+                : 'Screen and rank US equities by economic moat, ROIC, official SEC filings, and blended fair value.'}
             </p>
           </div>
 
-          {/* Quick Stats Pill */}
-          <div className="flex items-center gap-3 bg-slate-950/80 p-3.5 rounded-xl border border-slate-800 backdrop-blur font-mono text-xs">
-            <div className="text-center px-3 border-r border-slate-800 rtl:border-r-0 rtl:border-l">
-              <div className="text-[10px] text-slate-400">{isHe ? 'במאגר המלא' : 'Universe'}</div>
-              <div className="text-base font-bold text-white mt-0.5">{MARKET_UNIVERSE_CATALOG.length + stocks.length}</div>
+          {/* Unboxed Institutional KPI Strip */}
+          <div className="flex items-center gap-5 text-xs shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-white/[0.07]">
+            <div>
+              <div className="text-[11px] text-slate-500">{isHe ? 'במאגר השוק' : 'Universe'}</div>
+              <div className="text-base font-bold text-white font-mono num-ltr mt-0.5">
+                {MARKET_UNIVERSE_CATALOG.length + stocks.length}
+              </div>
             </div>
-            <div className="text-center px-3 border-r border-slate-800 rtl:border-r-0 rtl:border-l">
-              <div className="text-[10px] text-slate-400">{isHe ? 'דירוג עילית' : 'Top Tier'}</div>
-              <div className="text-base font-bold text-cyan-400 mt-0.5">Top 30</div>
+            <div className="h-7 w-px bg-white/[0.08]" aria-hidden="true" />
+            <div>
+              <div className="text-[11px] text-slate-500">{isHe ? 'דירוג עילית' : 'Top Tier'}</div>
+              <div className="text-base font-bold text-electric-glow font-mono num-ltr mt-0.5">Top 30</div>
             </div>
-            <div className="text-center px-3">
-              <div className="text-[10px] text-slate-400">{isHe ? 'ציון ממוצע' : 'Avg Score'}</div>
-              <div className="text-base font-bold text-emerald-400 mt-0.5">
+            <div className="h-7 w-px bg-white/[0.08]" aria-hidden="true" />
+            <div>
+              <div className="text-[11px] text-slate-500">{isHe ? 'ציון ממוצע' : 'Avg Score'}</div>
+              <div className="text-base font-bold text-emerald-400 font-mono num-ltr mt-0.5">
                 {(rankedTop10.reduce((acc, s) => acc + s.investmentScore, 0) / (rankedTop10.length || 1)).toFixed(1)}
               </div>
             </div>
@@ -358,196 +357,139 @@ export const AutoTop10Scanner: React.FC<AutoTop10ScannerProps> = ({
         </div>
 
         {/* Live Instant Ticker Screener Input */}
-        <form onSubmit={handleScanAnyTicker} className="mt-5 pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <form onSubmit={handleScanAnyTicker} className="pt-4 border-t border-white/[0.07] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
           <div className="flex-1 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3 rtl:left-auto rtl:right-3" />
+            <Search className="w-4 h-4 text-sky-400/80 absolute left-3 top-3 rtl:left-auto rtl:right-3" />
             <input
               type="text"
               value={customTickerInput}
               onChange={(e) => setCustomTickerInput(e.target.value)}
-              placeholder={isHe ? 'סרוק כל מניה או רשימת מניות מופרדות בפסיק (לדוגמה: PLTR, SOFI, ARM, COIN, AMD, BABA)...' : 'Scan any stock or multiple tickers separated by commas (e.g. PLTR, SOFI, ARM, COIN, AMD)...'}
-              className="w-full bg-slate-950/90 border border-slate-700 text-white text-xs sm:text-sm rounded-xl pl-9 pr-4 py-2.5 rtl:pl-4 rtl:pr-9 focus:border-cyan-400 focus:outline-none placeholder-slate-500 font-mono uppercase"
+              placeholder={isHe ? 'סרוק סימול מניה או רשימה מופרדת בפסיק (לדוגמה: WDC, DUK, UNH, NVDA)...' : 'Scan any ticker or comma-separated list (e.g. WDC, DUK, UNH, NVDA)...'}
+              className="w-full bg-[#07090E] border border-slate-400/[0.15] text-white text-xs sm:text-sm rounded-lg pl-9 pr-4 py-2.5 rtl:pl-4 rtl:pr-9 focus:border-[#00D8FF]/70 focus:outline-none placeholder-slate-500"
             />
           </div>
           <button
             type="submit"
             disabled={isScanningCustomTicker || !customTickerInput.trim()}
-            className="px-5 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold rounded-xl text-xs sm:text-sm font-mono transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-md shrink-0"
+            className="px-4 py-2.5 btn-electric rounded-lg text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shrink-0 whitespace-nowrap"
           >
             {isScanningCustomTicker ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-                <span>{isHe ? 'מנתח שוק...' : 'Scanning Market...'}</span>
+                <span>{isHe ? 'מנתח מול SEC...' : 'Scanning SEC...'}</span>
               </>
             ) : (
               <>
                 <Zap className="w-4 h-4" />
-                <span>{isHe ? 'הרץ ניתוח 30 כללים' : 'Run 30-Rule Deep Scan'}</span>
+                <span>{isHe ? 'הרץ ניתוח חי' : 'Run Live Scan'}</span>
               </>
             )}
           </button>
         </form>
 
-        {/* Quick Bulk Screener Basket Presets */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-mono text-slate-400">
-          <span className="text-[11px] text-slate-500">{isHe ? 'סריקה מהירה של סלים:' : 'Quick Baskets:'}</span>
-          <button
-            type="button"
-            onClick={() => handleScanAnyTicker(undefined, 'NVDA, TSM, ASML, AVGO, ARM, AMD, MRVL, PLTR')}
-            className="px-2.5 py-1 bg-slate-950 hover:bg-slate-800 text-cyan-300 border border-slate-800 hover:border-cyan-500/50 rounded-lg text-[11px] transition cursor-pointer"
-          >
-            🚀 {isHe ? 'שבבי AI ותשתיות' : 'AI Chips & Infrastructure'}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleScanAnyTicker(undefined, 'MSFT, AMZN, GOOGL, NOW, CRWD, PANW, DDOG, SNOW')}
-            className="px-2.5 py-1 bg-slate-950 hover:bg-slate-800 text-indigo-300 border border-slate-800 hover:border-indigo-500/50 rounded-lg text-[11px] transition cursor-pointer"
-          >
-            ☁️ {isHe ? 'ענן, SaaS וסייבר' : 'Cloud, SaaS & Cyber'}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleScanAnyTicker(undefined, 'LLY, UNH, ISRG, TMO, ABT, SYK, BSX')}
-            className="px-2.5 py-1 bg-slate-950 hover:bg-slate-800 text-emerald-300 border border-slate-800 hover:border-emerald-500/50 rounded-lg text-[11px] transition cursor-pointer"
-          >
-            🏥 {isHe ? 'רפואה ומכשור מתקדם' : 'Healthcare & MedTech'}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleScanAnyTicker(undefined, 'BRK.B, JPM, V, PG, KO, MCD, CAT, NEE')}
-            className="px-2.5 py-1 bg-slate-950 hover:bg-slate-800 text-amber-300 border border-slate-800 hover:border-amber-500/50 rounded-lg text-[11px] transition cursor-pointer"
-          >
-            👑 {isHe ? 'דיבידנד ומבצרי ערך' : 'Dividend & Value Fortress'}
-          </button>
+        {/* Restrained Quick Baskets */}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          <span className="text-[11px] text-slate-500">{isHe ? 'סלי סריקה מהירים:' : 'Quick Baskets:'}</span>
+          {[
+            { labelHe: 'שבבי AI ותשתיות', labelEn: 'AI & Semiconductors', tickers: 'NVDA, TSM, ASML, AVGO, ARM, AMD, MRVL, PLTR' },
+            { labelHe: 'ענן, SaaS וסייבר', labelEn: 'Cloud & Cyber', tickers: 'MSFT, AMZN, GOOGL, NOW, CRWD, PANW, DDOG, SNOW' },
+            { labelHe: 'רפואה ומכשור', labelEn: 'Healthcare & MedTech', tickers: 'LLY, UNH, ISRG, TMO, ABT, SYK, BSX' },
+            { labelHe: 'דיבידנד וערך', labelEn: 'Dividend & Value', tickers: 'BRK.B, JPM, V, PG, KO, MCD, CAT, NEE' },
+          ].map((basket) => (
+            <button
+              key={basket.labelEn}
+              type="button"
+              onClick={() => handleScanAnyTicker(undefined, basket.tickers)}
+              className="px-2.5 py-1 bg-[#090B0F] hover:bg-white/[0.06] text-slate-300 hover:text-white border border-white/[0.08] rounded-md text-[11px] transition cursor-pointer whitespace-nowrap"
+            >
+              {isHe ? basket.labelHe : basket.labelEn}
+            </button>
+          ))}
         </div>
 
         {customScanSuccess && (
-          <div className="mt-3 p-3 bg-emerald-950/80 border border-emerald-800 text-emerald-300 rounded-xl text-xs flex items-center gap-2 animate-fadeIn">
+          <div className="p-3 bg-emerald-950/50 border border-emerald-800/70 text-emerald-300 rounded-lg text-xs flex items-center gap-2 animate-fadeIn">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{customScanSuccess}</span>
           </div>
         )}
         {customScanError && (
-          <div className="mt-3 p-3 bg-rose-950/80 border border-rose-800 text-rose-300 rounded-xl text-xs flex items-center gap-2 animate-fadeIn">
+          <div className="p-3 bg-rose-950/50 border border-rose-800/70 text-rose-300 rounded-lg text-xs flex items-center gap-2 animate-fadeIn">
             <Info className="w-4 h-4 text-rose-400 shrink-0" />
             <span>{customScanError}</span>
           </div>
         )}
       </div>
 
-      {/* Daily Market Recommendations & High-Conviction Opportunities */}
-      <DailyMarketRecommendationsCard
-        stocks={stocks}
-        watchlist={watchlist}
-        onToggleWatchlist={onToggleWatchlist}
-        onAddToPortfolio={onAddToPortfolio}
-        onSelectStock={onSelectStock}
-        onOpenDeepDive={onOpenDeepDive}
-        livePrices={livePrices}
-        currentLang={currentLang}
-      />
-
       {/* Scope Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+      <div className="flex items-center gap-2 border-b border-white/[0.08] pb-3 overflow-x-auto no-scrollbar">
         <button
+          type="button"
           onClick={() => setViewMode('top10')}
-          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-mono font-bold transition flex items-center gap-2 cursor-pointer ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
             viewMode === 'top10'
-              ? 'bg-cyan-500 text-slate-950 shadow-md'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+              ? 'tab-electric-active'
+              : 'bg-[#0D1118] text-slate-400 hover:text-white border border-white/[0.08]'
           }`}
         >
-          <Award className="w-4 h-4" />
-          <span>{isHe ? '🏆 30 מניות העילית המדורגות (Top 30 Leaders)' : '🏆 Top 30 Leaders'}</span>
-          <span className="px-1.5 py-0.5 rounded bg-slate-950 text-cyan-300 text-[10px]">
+          <Award className={`w-3.5 h-3.5 ${viewMode === 'top10' ? 'text-[#00D8FF]' : ''}`} />
+          <span>{isHe ? '30 מניות האיכות המובילות' : 'Top 30 Quality Leaders'}</span>
+          <span className={`font-mono num-ltr text-[11px] ${viewMode === 'top10' ? 'text-sky-200' : 'text-slate-500'}`}>
             {rankedTop10.length}
           </span>
         </button>
 
         <button
+          type="button"
           onClick={() => setViewMode('full_market')}
-          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-mono font-bold transition flex items-center gap-2 cursor-pointer ${
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
             viewMode === 'full_market'
-              ? 'bg-cyan-500 text-slate-950 shadow-md'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+              ? 'tab-electric-active'
+              : 'bg-[#0D1118] text-slate-400 hover:text-white border border-white/[0.08]'
           }`}
         >
-          <Globe className="w-4 h-4" />
-          <span>{isHe ? '🌐 סורק שוק S&P 500 ו-Nasdaq (כל המניות)' : '🌐 Full Market S&P 500 & Nasdaq'}</span>
-          <span className="px-1.5 py-0.5 rounded bg-slate-950 text-cyan-300 text-[10px]">
+          <Globe className={`w-3.5 h-3.5 ${viewMode === 'full_market' ? 'text-[#00D8FF]' : ''}`} />
+          <span>{isHe ? 'סורק שוק מלא (S&P 500 ו-NASDAQ)' : 'Full Market (S&P 500 & NASDAQ)'}</span>
+          <span className={`font-mono num-ltr text-[11px] ${viewMode === 'full_market' ? 'text-sky-200' : 'text-slate-500'}`}>
             {filteredMarketCatalog.length}
           </span>
         </button>
       </div>
 
       {/* Interactive Controls Bar: Sort Preset Modes, Sector Filter, Search */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 shadow-md flex flex-wrap items-center justify-between gap-4">
-        {/* Sorting Pills */}
+      <div className="luxury-surface rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        {/* Sorting Segmented Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-mono text-slate-400 mr-2 rtl:mr-0 rtl:ml-2 flex items-center gap-1">
-            <Filter className="w-3.5 h-3.5 text-cyan-400" />
-            <span>{isHe ? 'דירוג לפי:' : 'Rank By:'}</span>
+          <span className="text-xs text-slate-500 me-1 flex items-center gap-1">
+            <Filter className="w-3.5 h-3.5 text-slate-400" />
+            <span>{isHe ? 'מיון:' : 'Sort:'}</span>
           </span>
 
-          <button
-            onClick={() => setSortMode('score')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition flex items-center gap-1 cursor-pointer ${
-              sortMode === 'score'
-                ? 'bg-cyan-500 text-slate-950 shadow'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
-          >
-            <Award className="w-3.5 h-3.5" />
-            <span>{isHe ? 'ציון כולל (Master)' : 'Master Score'}</span>
-          </button>
-
-          <button
-            onClick={() => setSortMode('moat')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition flex items-center gap-1 cursor-pointer ${
-              sortMode === 'moat'
-                ? 'bg-cyan-500 text-slate-950 shadow'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5" />
-            <span>{isHe ? 'חפיר כלכלי (Moat)' : 'Moat Durability'}</span>
-          </button>
-
-          <button
-            onClick={() => setSortMode('roic')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition flex items-center gap-1 cursor-pointer ${
-              sortMode === 'roic'
-                ? 'bg-cyan-500 text-slate-950 shadow'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span>{isHe ? 'תשואת הון (ROIC)' : 'Highest ROIC'}</span>
-          </button>
-
-          <button
-            onClick={() => setSortMode('cagr')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition flex items-center gap-1 cursor-pointer ${
-              sortMode === 'cagr'
-                ? 'bg-cyan-500 text-slate-950 shadow'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
-          >
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>{isHe ? 'תשואה צפויה 5Y' : '5Y Expected CAGR'}</span>
-          </button>
-
-          <button
-            onClick={() => setSortMode('thesis')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition flex items-center gap-1 cursor-pointer ${
-              sortMode === 'thesis'
-                ? 'bg-cyan-500 text-slate-950 shadow'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{isHe ? 'חוזק תזה (Thesis)' : 'Thesis Strength'}</span>
-          </button>
+          {[
+            { id: 'score' as ScannerSortMode, labelHe: 'ציון כולל', labelEn: 'Master Score', icon: Award },
+            { id: 'moat' as ScannerSortMode, labelHe: 'חפיר כלכלי', labelEn: 'Moat', icon: Shield },
+            { id: 'roic' as ScannerSortMode, labelHe: 'ROIC', labelEn: 'ROIC', icon: Zap },
+            { id: 'cagr' as ScannerSortMode, labelHe: 'תשואה צפויה', labelEn: 'Expected CAGR', icon: TrendingUp },
+            { id: 'thesis' as ScannerSortMode, labelHe: 'חוזק תזה', labelEn: 'Thesis', icon: CheckCircle2 },
+          ].map((opt) => {
+            const Icon = opt.icon;
+            const active = sortMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSortMode(opt.id)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'tab-electric-active font-semibold'
+                    : 'bg-[#07090E] text-slate-300 hover:text-white border border-white/[0.08]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#00D8FF]' : ''}`} />
+                <span>{isHe ? opt.labelHe : opt.labelEn}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Sector and Search inputs */}
@@ -556,7 +498,7 @@ export const AutoTop10Scanner: React.FC<AutoTop10ScannerProps> = ({
           <select
             value={selectedSector}
             onChange={(e) => setSelectedSector(e.target.value)}
-            className="bg-slate-950 border border-slate-800 text-slate-300 text-xs font-mono rounded-lg px-2.5 py-1.5 focus:border-cyan-500 focus:outline-none"
+            className="bg-[#090B0F] border border-white/[0.09] text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:border-cyan-500 focus:outline-none"
           >
             {allSectors.map((sec) => (
               <option key={sec} value={sec}>
