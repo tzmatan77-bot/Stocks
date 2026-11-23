@@ -93,6 +93,17 @@ export const EarningsCalendarViewer: React.FC<EarningsCalendarViewerProps> = ({
         const data = await res.json();
         if (data.events && Array.isArray(data.events)) {
           setEvents(data.events);
+          setActiveDayTab((prev) => {
+            if (prev === 'TODAY' && data.events.length > 0) {
+              const hasToday = data.events.some((ev: EarningsReportEvent) => ev.dayCategory === 'TODAY');
+              if (!hasToday) {
+                const hasTomorrow = data.events.some((ev: EarningsReportEvent) => ev.dayCategory === 'TOMORROW');
+                const hasWeek = data.events.some((ev: EarningsReportEvent) => ev.dayCategory === 'THIS_WEEK');
+                return hasWeek ? 'THIS_WEEK' : hasTomorrow ? 'TOMORROW' : 'ALL';
+              }
+            }
+            return prev;
+          });
         }
       }
     } catch (e) {
@@ -142,10 +153,10 @@ export const EarningsCalendarViewer: React.FC<EarningsCalendarViewerProps> = ({
     const clean = customTickerInput.toUpperCase().trim();
     if (!clean) return;
 
-    // Check if we already have it in events
-    const existing = events.find((evt) => evt.ticker === clean);
-    if (existing) {
-      setSelectedReportForAnalysis(existing);
+    // Only reuse already-analyzed custom SEC reports; scheduled Nasdaq UPCOMING stubs should fetch fresh SEC analysis
+    const existingAnalyzed = events.find((evt) => evt.ticker === clean && evt.id.startsWith('custom-'));
+    if (existingAnalyzed) {
+      setSelectedReportForAnalysis(existingAnalyzed);
       setCustomTickerInput('');
       return;
     }
@@ -199,7 +210,7 @@ export const EarningsCalendarViewer: React.FC<EarningsCalendarViewerProps> = ({
           deepAnalysis: data.deepAnalysis,
         };
 
-        setEvents((prev) => [generatedEvent, ...prev]);
+        setEvents((prev) => [generatedEvent, ...prev.filter((ev) => ev.ticker !== clean || ev.id !== generatedEvent.id)]);
         setSelectedReportForAnalysis(generatedEvent);
         setCustomTickerInput('');
       }

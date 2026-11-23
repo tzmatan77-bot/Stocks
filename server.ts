@@ -389,14 +389,222 @@ async function fetchBatchQuotesInChunks(tickersList: string[]): Promise<Record<s
 }
 
 // Background Auto-Update Worker: continuously warms cache, ingests live RSS breaking news, and syncs quotes every 30s
-const CORE_BACKGROUND_TICKERS = [
-  'SPY', 'QQQ', '^TNX', '^VIX', 'NVDA', 'AAPL', 'MSFT', 'GOOGL', 'TSLA', 'VLO', 'BE', 'NVMI',
-  'BKNG', 'NOW', 'AMZN', 'META', 'AMD', 'LLY', 'COST', 'INTC',
-  'BSX', 'CVS', 'KO', 'LRCX', 'UNH', 'JPM', 'NEE', 'SOFI',
-  'PLTR', 'ARM', 'ANET', 'CRWD', 'PYPL', 'AVGO'
-];
+const CORE_BACKGROUND_TICKERS = Array.from(
+  new Set([
+    'SPY', 'QQQ', '^TNX', '^VIX', 'NVDA', 'AAPL', 'MSFT', 'GOOGL', 'TSLA', 'VLO', 'BE', 'NVMI',
+    'BKNG', 'NOW', 'AMZN', 'META', 'AMD', 'LLY', 'COST', 'INTC',
+    'BSX', 'CVS', 'KO', 'LRCX', 'UNH', 'JPM', 'NEE', 'SOFI',
+    'PLTR', 'ARM', 'ANET', 'CRWD', 'PYPL', 'AVGO',
+    ...TOP_20_SUMMARY_LIST.map((s) => s.ticker),
+  ])
+);
 
 let lastRssNewsSyncTime = 0;
+let top20WarmInFlight: Promise<void> | null = null;
+
+function resolveScaledMarketCapB(
+  nasdaqSummary?: NasdaqMarketSummary | null,
+  livePrice?: number,
+  fallbackSecSharesM?: number,
+  basePrice?: number,
+  baseMarketCapStr?: string
+): number | undefined {
+  if (nasdaqSummary?.marketCapB && nasdaqSummary.marketCapB > 0) {
+    if (
+      nasdaqSummary.prevClose &&
+      nasdaqSummary.prevClose > 0 &&
+      livePrice &&
+      livePrice > 0
+    ) {
+      const ratio = livePrice / nasdaqSummary.prevClose;
+      if (ratio > 0.25 && ratio < 4.0) {
+        return Number((nasdaqSummary.marketCapB * ratio).toFixed(3));
+      }
+    }
+    return nasdaqSummary.marketCapB;
+  }
+  if (fallbackSecSharesM && fallbackSecSharesM > 0 && livePrice && livePrice > 0) {
+    return Number(((fallbackSecSharesM / 1000) * livePrice).toFixed(3));
+  }
+  if (livePrice && livePrice > 0 && basePrice && basePrice > 0 && baseMarketCapStr) {
+    const m = String(baseMarketCapStr).replace(/,/g, '').match(/([0-9.]+)\s*([TB])/i);
+    if (m) {
+      const baseCapB = parseFloat(m[1]) * (m[2].toUpperCase() === 'T' ? 1000 : 1);
+      return Number((baseCapB * (livePrice / basePrice)).toFixed(3));
+    }
+  }
+  return undefined;
+}
+
+function enrichTopStockWithLiveData(
+  baseStock: any,
+  liveQuote?: LiveMarketQuote | null,
+  nasdaqSummary?: NasdaqMarketSummary | null,
+  secSnapshot?: SecRealFinancialSnapshot | null
+) {
+  const cloned: any = JSON.parse(JSON.stringify(baseStock));
+  cloned._groundedSource = 'precomputed_sec_live_grounded';
+
+  const origPrice = parseFloat(String(baseStock.currentPrice || '').replace(/[^0-9.]/g, ''));
+  const liveP =
+    liveQuote && typeof liveQuote.price === 'number' && liveQuote.price > 0 ? liveQuote.price : undefined;
+  if (liveP) {
+    cloned.currentPrice = `$${liveP.toFixed(2)}`;
+  }
+
+  const parseBillions = (valStr?: string): number => {
+    if (!valStr) return NaN;
+    const m = String(valStr).match(/(-?[0-9.,]+)\s*([TMB])?/i);
+    if (!m) return NaN;
+    const n = parseFloat(m[1].replace(/,/g, ''));
+    if (isNaN(n)) return NaN;
+    const unit = (m[2] || 'B').toUpperCase();
+    if (unit === 'T') return n * 1000;
+    if (unit === 'M') return n / 1000;
+    return n;
+  };
+  const fmtB = (b: number) => (Math.abs(b) < 0.5 && b !== 0 ? `$${(b * 1000).toFixed(1)}M` : `$${b.toFixed(2)}B`);
+
+  const scaledCapB = resolveScaledMarketCapB(
+    nasdaqSummary,
+    liveP || origPrice,
+    undefined,
+    origPrice,
+    baseStock.marketCap
+  );
+  if (scaledCapB && scaledCapB > 0) {
+    cloned.marketCap =
+      scaledCapB >= 1000
+        ? `$${(scaledCapB / 1000).toFixed(2)}T`
+        : scaledCapB < 10
+        ? `$${scaledCapB.toFixed(2)}B`
+        : `$${scaledCapB.toFixed(1)}B`;
+  }
+
+  if (secSnapshot) {
+    if (secSnapshot.revenueB && secSnapshot.revenueB > 0 && cloned.growth?.revenueTTM) {
+      cloned.growth.revenueTTM.value = fmtB(secSnapshot.revenueB);
+    }
+    if (secSnapshot.fcfB !== undefined && cloned.financialQuality?.fcfTTM) {
+      cloned.financialQuality.fcfTTM.value = fmtB(secSnapshot.fcfB);
+    }
+    if (secSnapshot.cashB !== undefined && cloned.financialQuality?.cashAndEquivalents) {
+      cloned.financialQuality.cashAndEquivalents.value = fmtB(secSnapshot.cashB);
+    }
+    if (secSnapshot.debtB !== undefined && secSnapshot.cashB !== undefined && cloned.financialQuality?.netDebt) {
+      const nd = secSnapshot.debtB - secSnapshot.cashB;
+      cloned.financialQuality.netDebt.value =
+        nd < 0 ? `-$${Math.abs(nd).toFixed(2)}B (Net Cash)` : `$${nd.toFixed(2)}B`;
+    }
+  }
+
+  const liveCapB = scaledCapB || parseBillions(cloned.marketCap);
+  const revB = secSnapshot?.revenueB || parseBillions(cloned.growth?.revenueTTM?.value);
+  const fcfB = secSnapshot?.fcfB ?? parseBillions(cloned.financialQuality?.fcfTTM?.value);
+  const netDebtB =
+    secSnapshot?.debtB !== undefined && secSnapshot?.cashB !== undefined
+      ? secSnapshot.debtB - secSnapshot.cashB
+      : parseBillions(cloned.financialQuality?.netDebt?.value);
+
+  if (secSnapshot && revB > 0) {
+    if (secSnapshot.revenueYoYPct !== undefined && cloned.growth?.revenueYoY) {
+      cloned.growth.revenueYoY.value = `${secSnapshot.revenueYoYPct >= 0 ? '+' : ''}${secSnapshot.revenueYoYPct.toFixed(1)}%`;
+    }
+    if (secSnapshot.grossProfitB && cloned.financialQuality?.grossMargin) {
+      cloned.financialQuality.grossMargin.value = `${Math.min(95, Math.max(5, (secSnapshot.grossProfitB / revB) * 100)).toFixed(1)}%`;
+    }
+    if (secSnapshot.operatingIncomeB !== undefined && cloned.financialQuality?.operatingMargin) {
+      cloned.financialQuality.operatingMargin.value = `${Math.min(85, Math.max(-50, (secSnapshot.operatingIncomeB / revB) * 100)).toFixed(1)}%`;
+    }
+    if (secSnapshot.netIncomeB !== undefined && cloned.financialQuality?.netMargin) {
+      cloned.financialQuality.netMargin.value = `${Math.min(85, Math.max(-50, (secSnapshot.netIncomeB / revB) * 100)).toFixed(1)}%`;
+    }
+    if (!isNaN(fcfB) && cloned.financialQuality?.fcfMargin) {
+      cloned.financialQuality.fcfMargin.value = `${Math.min(85, Math.max(-80, (fcfB / revB) * 100)).toFixed(1)}%`;
+    }
+  }
+
+  if (liveCapB > 0 && cloned.valuation) {
+    if (!isNaN(fcfB) && fcfB > 0) {
+      const evB = Math.max(0.2, liveCapB + (isNaN(netDebtB) ? 0 : netDebtB));
+      if (cloned.valuation.fcfYield) cloned.valuation.fcfYield.value = `${((fcfB / liveCapB) * 100).toFixed(2)}%`;
+      if (cloned.valuation.evToFCF) cloned.valuation.evToFCF.value = `${(evB / fcfB).toFixed(1)}x`;
+    } else if (!isNaN(fcfB) && fcfB <= 0) {
+      if (cloned.valuation.fcfYield) cloned.valuation.fcfYield.value = `${((fcfB / liveCapB) * 100).toFixed(2)}%`;
+    }
+    if (!isNaN(revB) && revB > 0 && cloned.valuation.psRatio) {
+      cloned.valuation.psRatio.value = `${(liveCapB / revB).toFixed(1)}x`;
+    }
+    const secOpB = secSnapshot?.operatingIncomeB;
+    const secNetB = secSnapshot?.netIncomeB;
+    const normalizedEarnB =
+      secOpB && secOpB > 0 && (!secNetB || secNetB > secOpB * 1.45 || secNetB <= 0)
+        ? Number((secOpB * 0.85).toFixed(2))
+        : secNetB;
+    if (normalizedEarnB && normalizedEarnB > 0 && cloned.valuation.peTTM) {
+      const calcPe = liveCapB / normalizedEarnB;
+      cloned.valuation.peTTM.value = `${calcPe.toFixed(1)}x`;
+      if (cloned.valuation.forwardPE) {
+        cloned.valuation.forwardPE.value = `${(calcPe * 0.90).toFixed(1)}x`;
+      }
+    }
+  }
+
+  const targetDivContainer = cloned.perShareValueCreation || cloned.perShare;
+  if (targetDivContainer) {
+    if (nasdaqSummary?.divYieldPct !== undefined) {
+      targetDivContainer.dividendYield = `${nasdaqSummary.divYieldPct.toFixed(2)}%`;
+    } else if (secSnapshot?.dividendsPaidB && secSnapshot.dividendsPaidB > 0 && liveCapB > 0) {
+      const secDivPct = Math.min(12, Math.max(0, (secSnapshot.dividendsPaidB / liveCapB) * 100));
+      targetDivContainer.dividendYield = `${secDivPct.toFixed(2)}%`;
+    }
+  }
+
+  if (nasdaqSummary?.oneYrTarget && nasdaqSummary.oneYrTarget > 0 && cloned.analysts?.averagePriceTarget) {
+    cloned.analysts.averagePriceTarget.value = `$${nasdaqSummary.oneYrTarget.toFixed(2)}`;
+    cloned.analysts.averagePriceTarget.source = 'Nasdaq / Wall St Consensus';
+  }
+
+  const activeP = parseFloat(String(cloned.currentPrice || '').replace(/[^0-9.]/g, ''));
+  const tgtP = parseFloat(String(cloned.analysts?.averagePriceTarget?.value || '').replace(/[^0-9.]/g, ''));
+  if (activeP > 0 && tgtP > 0 && cloned.analysts) {
+    const up = ((tgtP - activeP) / activeP) * 100;
+    cloned.analysts.impliedAnalystUpside = `${up >= 0 ? '+' : ''}${up.toFixed(1)}%`;
+  }
+
+  return cloned;
+}
+
+async function warmTop20SummariesAndSec(): Promise<void> {
+  if (top20WarmInFlight) return top20WarmInFlight;
+  top20WarmInFlight = (async () => {
+    try {
+      const tickersToWarm = TOP_20_SUMMARY_LIST.map((s) => s.ticker).filter((t) => {
+        const cachedN = nasdaqSummaryCache.get(t.replace(/-/g, '.'));
+        const cachedS = secRealFinancialCache.get(t);
+        const needN = !cachedN || cachedN.expiresAt <= Date.now();
+        const needS = !cachedS || cachedS.expiresAt <= Date.now();
+        return needN || needS;
+      });
+      const batchSize = 4;
+      for (let i = 0; i < tickersToWarm.length; i += batchSize) {
+        const batch = tickersToWarm.slice(i, i + batchSize);
+        await Promise.allSettled(
+          batch.flatMap((t) => [
+            fetchNasdaqMarketSummary(t).catch(() => null),
+            fetchSecRealFinancialSnapshot(t).catch(() => null),
+          ])
+        );
+        if (i + batchSize < tickersToWarm.length) {
+          await new Promise((r) => setTimeout(r, 80));
+        }
+      }
+    } finally {
+      top20WarmInFlight = null;
+    }
+  })();
+  return top20WarmInFlight;
+}
 
 function getLiveDynamicPulse() {
   const basePulse = getCalculatedMarketPulse();
@@ -462,7 +670,10 @@ function getLiveDynamicPulse() {
 
 async function runBackgroundAutoUpdate() {
   try {
-    await fetchBatchQuotesInChunks(CORE_BACKGROUND_TICKERS);
+    await Promise.allSettled([
+      fetchBatchQuotesInChunks(CORE_BACKGROUND_TICKERS),
+      warmTop20SummariesAndSec(),
+    ]);
     if (Date.now() - lastRssNewsSyncTime > 120000) {
       await refreshLiveRssBreakingNews(false);
     } else {
@@ -474,8 +685,8 @@ async function runBackgroundAutoUpdate() {
   }
 }
 
-// Start auto-updater immediately on boot (1s delay) and run every 30 seconds
-setTimeout(runBackgroundAutoUpdate, 1000);
+// Start auto-updater immediately on boot (200ms delay) and run every 30 seconds
+setTimeout(runBackgroundAutoUpdate, 200);
 setInterval(runBackgroundAutoUpdate, 30000);
 
 app.get('/api/quotes', async (req, res) => {
@@ -536,52 +747,30 @@ app.get('/api/quote/:ticker', async (req, res) => {
   }
 });
 
-app.get('/api/universe', (req, res) => {
-  const enrichStock = (s: any) => {
-    const updated = { ...s };
-    const cached = liveQuotesCache.get(s.ticker);
-    const cachedNasdaq = nasdaqSummaryCache.get(s.ticker)?.data;
-    const basePrice = parseFloat(String(s.currentPrice || '').replace(/[^0-9.]/g, ''));
+app.get('/api/universe', async (_req, res) => {
+  const needsWarm = TOP_20_SUMMARY_LIST.some((s) => {
+    const q = liveQuotesCache.get(s.ticker);
+    const n = nasdaqSummaryCache.get(s.ticker.replace(/-/g, '.'));
+    return !q || !n || n.expiresAt <= Date.now();
+  });
 
-    if (cached && cached.quote && typeof cached.quote.price === 'number' && cached.quote.price > 0) {
-      const liveP = cached.quote.price;
-      updated.currentPrice = `$${liveP.toFixed(2)}`;
-      if (cachedNasdaq?.marketCapB && cachedNasdaq.marketCapB > 0) {
-        const capB = cachedNasdaq.marketCapB;
-        updated.marketCap = capB >= 1000 ? `$${(capB / 1000).toFixed(2)}T` : `$${capB.toFixed(1)}B`;
-      } else if (basePrice > 0 && s.marketCap) {
-        const m = String(s.marketCap).replace(/,/g, '').match(/([0-9.]+)\s*([TB])/i);
-        if (m) {
-          const baseCapB = parseFloat(m[1]) * (m[2].toUpperCase() === 'T' ? 1000 : 1);
-          const scaledCapB = baseCapB * (liveP / basePrice);
-          updated.marketCap = scaledCapB >= 1000 ? `$${(scaledCapB / 1000).toFixed(2)}T` : `$${scaledCapB.toFixed(1)}B`;
-        }
-      }
-    }
+  if (needsWarm) {
+    await Promise.race([
+      Promise.allSettled([
+        fetchBatchQuotesInChunks(TOP_20_SUMMARY_LIST.map((s) => s.ticker)),
+        warmTop20SummariesAndSec(),
+      ]),
+      new Promise((resolve) => setTimeout(resolve, 3500)),
+    ]);
+  }
 
-    if (cachedNasdaq?.oneYrTarget && cachedNasdaq.oneYrTarget > 0 && updated.analysts?.averagePriceTarget) {
-      updated.analysts = {
-        ...updated.analysts,
-        averagePriceTarget: {
-          ...updated.analysts.averagePriceTarget,
-          value: `$${cachedNasdaq.oneYrTarget.toFixed(2)}`,
-          source: 'Nasdaq / Wall St Consensus',
-        },
-      };
-    }
-
-    const activeP = parseFloat(String(updated.currentPrice || '').replace(/[^0-9.]/g, ''));
-    const tgtP = parseFloat(String(updated.analysts?.averagePriceTarget?.value || '').replace(/[^0-9.]/g, ''));
-    if (activeP > 0 && tgtP > 0 && updated.analysts) {
-      const up = ((tgtP - activeP) / activeP) * 100;
-      updated.analysts = {
-        ...updated.analysts,
-        impliedAnalystUpside: `${up >= 0 ? '+' : ''}${up.toFixed(1)}%`,
-      };
-    }
-
-    return updated;
-  };
+  const enrichStock = (s: any) =>
+    enrichTopStockWithLiveData(
+      s,
+      liveQuotesCache.get(s.ticker)?.quote,
+      nasdaqSummaryCache.get(s.ticker.replace(/-/g, '.'))?.data,
+      secRealFinancialCache.get(s.ticker)?.data
+    );
 
   const enriched = {
     ...FULL_UNIVERSE_RESULT,
@@ -729,11 +918,15 @@ async function fetchExtendedHoursQuote(rawTicker: string, forceRefresh = false):
           const sessionBars = bars.filter((b) => b.t >= p.start && b.t < p.end);
           if (sessionBars.length > 0) {
             const lastBar = sessionBars[sessionBars.length - 1];
-            // Reference close is the last regular bar before this pre-market started (or previousClose if idx is latest)
             const priorReg = bars.filter((b) =>
               regPeriods.some((rp) => b.t >= rp.start && b.t <= rp.end && rp.end <= p.start)
             );
-            const refRaw = priorReg.length > 0 ? priorReg[priorReg.length - 1].c : prevCloseRaw;
+            const refRaw =
+              idx === prePeriods.length - 1 && typeof meta.previousClose === 'number' && meta.previousClose > 0
+                ? meta.previousClose
+                : priorReg.length > 0
+                ? priorReg[priorReg.length - 1].c
+                : prevCloseRaw;
             const pUsd = Number((lastBar.c * fx).toFixed(2));
             const refUsd = Number((refRaw * fx).toFixed(2));
             const chgAmt = Number((pUsd - refUsd).toFixed(2));
@@ -763,7 +956,7 @@ async function fetchExtendedHoursQuote(rawTicker: string, forceRefresh = false):
             );
             const refRaw =
               idx === postPeriods.length - 1
-                ? (priorReg.length > 0 ? priorReg[priorReg.length - 1].c : regularPriceRaw)
+                ? regularPriceRaw
                 : priorReg[priorReg.length - 1]?.c ?? prevCloseRaw;
             const pUsd = Number((lastBar.c * fx).toFixed(2));
             const refUsd = Number((refRaw * fx).toFixed(2));
@@ -1126,7 +1319,7 @@ function buildContextualReactionAnalysis(params: {
     defaultRespondHe = 'למשקיעים קיימים: להמשיך להחזיק. למצטרפים חדשים: להימנע ממרדף אחרי קפיצה חדה ולחכות לנסיגה קלה לטווח כניסה נוח.';
   } else if (catalystType === 'GUIDANCE_CUT' || /miss|cut|slash|warn|probe|lawsuit|downgrade|tariff|recall|cyber|risk|urges caution|sell-?off|drop|decline/.test(lower)) {
     defaultWhyHe = isSpyMacro
-      ? `הידיעה ב-${source} מצביעה על חשש מאקרו-כלכלי או סנטימנט זהיר בוול סטריט המשפיע על מדד S&P 500 (SPY)${hasLiveChg ? ` (המדד נע כעת ב-${liveChgStr})` : ''}.`
+      ? `הידיעה ב-${source} מצביעה על חשש מאקרו-כלכלי או סנטימנט זהיר בוול סטריט המשפיע על מדד S&P 500 (SPY)${hasLiveChg ? ` (המדד נע כעת בשיעור ${liveChgStr})` : ''}.`
       : `המשקיעים מתמחרים סיכון לפגיעה בקצב הצמיחה, בביקושים או ברווחיות של ${ticker} בעקבות אזהרה, סיכון רגולטורי או זהירות אנליסטים (${source}).`;
     defaultOverreactionHe = knownMoatHe
       ? `חשוב לבחון אם זו כותרת קצרת טווח או פגיעה ביתרון המרכזי של החברה: ${knownMoatHe}`
@@ -1146,8 +1339,8 @@ function buildContextualReactionAnalysis(params: {
       : 'לעקוב אחר המומנטום ולבדוק התאמה לרמת השווי ההוגן של המניה בתיק.';
   } else {
     defaultWhyHe = isSpyMacro
-      ? `הדיווח היומי ב-${source} מתייחס למגמת השוק הרחבה ולמדד S&P 500 (תעודת הסל SPY)${hasLiveChg ? ` — המדד נע כעת ב-${liveChgStr}` : ''}.`
-      : `הדיווח היומי ב-${source} מרכז עניין סביב ${ticker}${hasLiveChg ? ` והמניה נעה כעת ב-${liveChgStr}` : ''}, כאשר השוק מעכל את ההשפעה העסקית לימים הקרובים.`;
+      ? `הדיווח היומי ב-${source} מתייחס למגמת השוק הרחבה ולמדד S&P 500 (תעודת הסל SPY)${hasLiveChg ? ` — המדד נע כעת בשיעור ${liveChgStr}` : ''}.`
+      : `הדיווח היומי ב-${source} מרכז עניין סביב ${ticker}${hasLiveChg ? ` והמניה נעה כעת בשיעור ${liveChgStr}` : ''}, כאשר השוק מעכל את ההשפעה העסקית לימים הקרובים.`;
     defaultOverreactionHe = 'בשעות הראשונות התגובה משקפת בעיקר סנטימנט של כותרות; ההשפעה האמיתית תימדד לפי שינוי בתזרים וברווחיות.';
     defaultRespondHe = 'להתעדכן בפרטי הכתבה, לוודא שאין שינוי מהותי בתזת ההשקעה ולהימנע מפעולה חפוזה.';
   }
@@ -2231,7 +2424,7 @@ function mapNasdaqRowToEarningsEvent(
     revenueYoY: yoyGrowthPct,
     impliedMove: 'Live Scheduled',
     status: 'UPCOMING',
-    statusLabelHe: timing === 'BMO' ? 'מתוכנן להיום (BMO)' : 'מתוכנן להיום (AMC)',
+    statusLabelHe: `${dayCategory === 'TODAY' ? 'מתוכנן להיום' : dayCategory === 'TOMORROW' ? 'מתוכנן למחר' : 'מתוכנן לשבוע זה'} (${timing})`,
     guidanceVerdict: 'PENDING',
     guidanceVerdictHe: 'ממתין לשיחת ועידה',
     guidanceDetailsHe: `תחזית קונצנזוס של ${estCount} אנליסטים בוול סטריט: $${safeConsensus.toFixed(2)} למניה (לעומת $${safePrior.toFixed(2)} אשתקד).`,
@@ -2353,37 +2546,70 @@ app.post('/api/premarket-analyze', async (req, res) => {
     }
 
     const ai = getAI();
-    let detectedTicker = ticker ? String(ticker).toUpperCase().trim() : '';
+    const detectedTicker = ticker ? String(ticker).toUpperCase().trim() : '';
 
-    if (!isGeminiAvailable() || !ai) {
-      // Return smart structured analysis
-      res.json({
+    const [liveQuote, nasdaqSummary] = detectedTicker
+      ? await Promise.all([
+          fetchRealMarketQuote(detectedTicker).catch(() => null),
+          fetchNasdaqMarketSummary(detectedTicker).catch(() => null),
+        ])
+      : [null, null];
+
+    const livePrice = liveQuote && liveQuote.price > 0 ? liveQuote.price : 100.0;
+    const groundedTarget =
+      nasdaqSummary?.oneYrTarget && nasdaqSummary.oneYrTarget > 0
+        ? nasdaqSummary.oneYrTarget
+        : Number((livePrice * 1.12).toFixed(2));
+    const groundedBuyMax = Number((livePrice * 0.94).toFixed(2));
+
+    const buildDeterministicPremarketFallback = () => {
+      const lowerText = text.toLowerCase();
+      const inferredSentiment =
+        /drop|fall|miss|cut|warn|probe|lawsuit|downgrade|tariff|recall|plunge|risk/.test(lowerText)
+          ? 'BEARISH'
+          : /beat|surge|soar|raise|upgrade|record|contract|deal|approv/.test(lowerText)
+          ? 'BULLISH'
+          : 'NEUTRAL';
+      const rx = buildContextualReactionAnalysis({
+        ticker: detectedTicker || 'SPY',
+        title: text,
+        source: 'Custom Headline',
+        sentiment: inferredSentiment,
+        liveChangePercent: liveQuote?.changePercent,
+      });
+      return {
         ticker: detectedTicker || 'MKT',
-        companyName: detectedTicker ? `${detectedTicker} Equities` : 'Global Market Equities',
+        companyName: liveQuote?.companyName || (detectedTicker ? `${detectedTicker} Equities` : 'Global Market Equities'),
         headline: text.slice(0, 140),
-        summary: `ניתוח מערכתי מוסדי: הכותרת מעידה על פעילות עסקית או אירוע מאקרו המצריך בחינה של יחסי סיכון/סיכוי.`,
+        summary: `ניתוח מערכתי מבוסס שוק חי: הכותרת בוחנת השלכות קצרות וארוכות טווח על תזרים המזומנים והתמחור.`,
+        sentiment: inferredSentiment,
+        reactionAnalysis: rx,
         recommendation: {
-          action: 'ACCUMULATE_ON_DIP',
+          action: inferredSentiment === 'BULLISH' ? 'HOLD_MONITOR' : 'ACCUMULATE_ON_DIP',
           actionLabelHe: 'צבירה מבוקרת / בחינת תזה',
           actionLabelEn: 'Accumulate with Caution',
           confidenceScore: 88,
           impactOn5YearThesis: 'TEMPORARY_NOISE',
           impactAnalysisHe: 'האירוע המוזכר מהווה ככל הנראה תנודתיות קצרת טווח שאינה פוגעת בחפיר הכלכלי העיקרי של החברה. יש לבחון האם יחול שינוי בתשואת ההון המושקע (ROIC) או בתזרים המזומנים החופשי.',
           impactAnalysisEn: 'The development appears to be short-term market volatility rather than structural moat impairment.',
-          openingBellGamePlanHe: 'בפתיחת המסחר, הימנעו מרדיפה אחר תנודות ראשוניות. המתינו לספיגת עודפי המסחר וקבעו לימיט רכישה בטווח שמרני.',
+          openingBellGamePlanHe: `במחיר נוכחי $${livePrice.toFixed(2)}, הימנעו מרדיפה אחר תנודות ראשוניות והציבו לימיט כניסה שמרני סביב $${groundedBuyMax.toFixed(2)}.`,
           openingBellGamePlanEn: 'Avoid chasing the opening bell gap. Wait for liquidity normalization and place limit orders.',
-          targetPrice: 150.0,
-          buyZoneMax: 120.0,
+          targetPrice: groundedTarget,
+          buyZoneMax: groundedBuyMax,
           riskFactorHe: 'רגישות לתנודתיות מאקרו ושינויים בריבית.',
-          riskFactorEn: 'Sensitivity to broader market volatility.'
-        }
-      });
+          riskFactorEn: 'Sensitivity to broader market volatility.',
+        },
+      };
+    };
+
+    if (!isGeminiAvailable() || !ai) {
+      res.json(buildDeterministicPremarketFallback());
       return;
     }
 
     const prompt = `You are a practical stock market news analyst explaining in clear, simple Hebrew how a breaking news headline affects a stock and how the market is likely to react.
 Headline/news text: "${text.trim()}"
-${detectedTicker ? `Ticker: ${detectedTicker}` : ''}
+${detectedTicker ? `Ticker: ${detectedTicker} (Live Price: $${livePrice.toFixed(2)}, Consensus Target: $${groundedTarget.toFixed(2)})` : ''}
 
 Return strictly a JSON object with this exact schema:
 {
@@ -2423,56 +2649,77 @@ Return strictly a JSON object with this exact schema:
   }
 }`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    });
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
 
-    const rawText = response.text || '';
-    const parsed = safeParseJsonObject(rawText);
-    if (parsed) {
-      if (!parsed.reactionAnalysis) {
-        parsed.reactionAnalysis = buildContextualReactionAnalysis({
-          ticker: parsed.ticker || detectedTicker || 'MKT',
-          title: text,
-          source: parsed.source || 'AI News Analysis',
-          sentiment: parsed.sentiment || 'NEUTRAL',
-        });
+      const rawText = response.text || '';
+      const parsed = safeParseJsonObject(rawText);
+      if (parsed) {
+        if (!parsed.reactionAnalysis) {
+          parsed.reactionAnalysis = buildContextualReactionAnalysis({
+            ticker: parsed.ticker || detectedTicker || 'MKT',
+            title: text,
+            source: parsed.source || 'AI News Analysis',
+            sentiment: parsed.sentiment || 'NEUTRAL',
+            liveChangePercent: liveQuote?.changePercent,
+          });
+        }
+        res.json(parsed);
+        return;
       }
-      res.json(parsed);
-      return;
+    } catch (aiErr: any) {
+      recordGeminiError(aiErr);
     }
-    throw new Error('Empty or unparseable AI response');
+
+    res.json(buildDeterministicPremarketFallback());
   } catch (error: any) {
     recordGeminiError(error);
     const { text = '', ticker = '' } = req.body || {};
-    const detectedTicker = ticker ? String(ticker).toUpperCase().trim() : 'MKT';
+    const detectedTicker = ticker ? String(ticker).toUpperCase().trim() : '';
+    const liveQuote = detectedTicker ? await fetchRealMarketQuote(detectedTicker).catch(() => null) : null;
+    const nasdaqSummary = detectedTicker ? await fetchNasdaqMarketSummary(detectedTicker).catch(() => null) : null;
+    const livePrice = liveQuote && liveQuote.price > 0 ? liveQuote.price : 100.0;
+    const groundedTarget =
+      nasdaqSummary?.oneYrTarget && nasdaqSummary.oneYrTarget > 0
+        ? nasdaqSummary.oneYrTarget
+        : Number((livePrice * 1.12).toFixed(2));
+    const groundedBuyMax = Number((livePrice * 0.94).toFixed(2));
     res.json({
-      ticker: detectedTicker,
-      companyName: detectedTicker !== 'MKT' ? `${detectedTicker} Equities` : 'Global Market Equities',
+      ticker: detectedTicker || 'MKT',
+      companyName: liveQuote?.companyName || (detectedTicker ? `${detectedTicker} Equities` : 'Global Market Equities'),
       headline: String(text).slice(0, 140) || 'דיווח שוק לפני פתיחת המסחר',
-      summary: `ניתוח מערכתי מוסדי: הכותרת מעידה על פעילות עסקית או אירוע מאקרו המצריך בחינה של יחסי סיכון/סיכוי.`,
+      summary: `ניתוח מערכתי מבוסס שוק חי: הכותרת בוחנת השלכות קצרות וארוכות טווח על תזרים המזומנים והתמחור.`,
       category: 'EARNINGS_CATALYST',
       sentiment: 'NEUTRAL',
+      reactionAnalysis: buildContextualReactionAnalysis({
+        ticker: detectedTicker || 'SPY',
+        title: String(text),
+        source: 'Custom Headline',
+        sentiment: 'NEUTRAL',
+        liveChangePercent: liveQuote?.changePercent,
+      }),
       recommendation: {
         action: 'ACCUMULATE_ON_DIP',
         actionLabelHe: 'צבירה מבוקרת / בחינת תזה',
         actionLabelEn: 'Accumulate with Caution',
         confidenceScore: 86,
         impactOn5YearThesis: 'TEMPORARY_NOISE',
-        impactAnalysisHe: 'האירוע המוזכר מהווה ככל הנראה תנודתיות קצרת טווח שאינה פוגעת בחפיר הכלכלי העיקרי של החברה. יש לבחון האם יחול שינוי בתשואת ההון המושקע (ROIC) או בתזרים המזומנים החופשי.',
+        impactAnalysisHe: 'האירוע המוזכר מהווה ככל הנראה תנודתיות קצרת טווח שאינה פוגעת בחפיר הכלכלי העיקרי של החברה.',
         impactAnalysisEn: 'The development appears to be short-term market volatility rather than structural moat impairment.',
-        openingBellGamePlanHe: 'בפתיחת המסחר, הימנעו מרדיפה אחר תנודות ראשוניות. המתינו לספיגת עודפי המסחר וקבעו לימיט רכישה בטווח שמרני.',
+        openingBellGamePlanHe: `במחיר נוכחי $${livePrice.toFixed(2)}, הימנעו מרדיפה אחר תנודות ראשוניות והציבו לימיט כניסה סביב $${groundedBuyMax.toFixed(2)}.`,
         openingBellGamePlanEn: 'Avoid chasing the opening bell gap. Wait for liquidity normalization and place limit orders.',
-        targetPrice: 150.0,
-        buyZoneMax: 120.0,
+        targetPrice: groundedTarget,
+        buyZoneMax: groundedBuyMax,
         riskFactorHe: 'רגישות לתנודתיות מאקרו ושינויים בריבית.',
-        riskFactorEn: 'Sensitivity to broader market volatility.'
-      }
+        riskFactorEn: 'Sensitivity to broader market volatility.',
+      },
     });
   }
 });
@@ -2492,116 +2739,117 @@ app.post('/api/analyze-earnings-report', async (req, res) => {
     } = req.body;
 
     const cleanTicker = (ticker || 'AAPL').toUpperCase().trim();
-    const existingEvents = getDailyEarningsData();
-    const foundEvent = existingEvents.find((e) => e.ticker === cleanTicker);
 
-    // If already pre-analyzed with institutional depth, return it directly or enrich it
-    if (foundEvent && (!actualEPS || actualEPS === foundEvent.actualEPS)) {
-      res.json({
-        success: true,
-        ticker: cleanTicker,
-        deepAnalysis: foundEvent.deepAnalysis,
-        consensusEPS: foundEvent.consensusEPS,
-        actualEPS: foundEvent.actualEPS,
-        consensusRevenue: foundEvent.consensusRevenue,
-        actualRevenue: foundEvent.actualRevenue,
-        guidanceVerdict: foundEvent.guidanceVerdict,
-        guidanceVerdictHe: foundEvent.guidanceVerdictHe,
-        guidanceDetailsHe: foundEvent.guidanceDetailsHe,
-        aiTakeawayMemoHe: foundEvent.aiTakeawayMemoHe,
-        source: 'institutional_research_engine',
-      });
-      return;
-    }
+    // Always ground earnings teardowns in live SEC EDGAR + Yahoo Live Quote + Nasdaq Consensus (never stale 2024 static stubs)
+    const [secSnap, liveQ, nasdaqSum] = await Promise.all([
+      fetchSecRealFinancialSnapshot(cleanTicker).catch(() => null),
+      fetchRealMarketQuote(cleanTicker).catch(() => null),
+      fetchNasdaqMarketSummary(cleanTicker).catch(() => null),
+    ]);
+
+    const fmtRev = (b?: number) => (b !== undefined ? (b >= 1 ? `$${b.toFixed(2)}B` : `$${(b * 1000).toFixed(1)}M`) : null);
+    const secRevStr = fmtRev(secSnap?.revenueB);
+    const secFcfStr = fmtRev(secSnap?.fcfB);
+    const revYoYStr =
+      secSnap?.revenueYoYPct !== undefined
+        ? `${secSnap.revenueYoYPct >= 0 ? '+' : ''}${secSnap.revenueYoYPct.toFixed(1)}%`
+        : null;
+
+    const secOpMargin =
+      secSnap?.operatingIncomeB !== undefined && secSnap?.revenueB && secSnap.revenueB > 0
+        ? ((secSnap.operatingIncomeB / secSnap.revenueB) * 100).toFixed(1)
+        : null;
+    const netDebtVal =
+      secSnap?.debtB !== undefined && secSnap?.cashB !== undefined ? secSnap.debtB - secSnap.cashB : null;
+    const resolvedName = secSnap?.entityName || liveQ?.companyName || companyName || `${cleanTicker} Corporation`;
+
+    const buildDeterministicEarningsPayload = () => ({
+      success: true,
+      ticker: cleanTicker,
+      companyName: resolvedName,
+      companyNameHe: resolvedName,
+      sector: secSnap?.sicDescription || 'Public Equities',
+      sectorHe: secSnap?.sicDescription || 'מניות ציבוריות בארה״ב',
+      fiscalQuarter: secSnap?.periodEnd || fiscalQuarter || 'Latest SEC Report',
+      actualRevenue: actualRevenue || secRevStr || consensusRevenue || 'מבוסס SEC EDGAR',
+      consensusRevenue: consensusRevenue || secRevStr || 'מבוסס SEC EDGAR',
+      revenueYoY: revYoYStr || 'N/A',
+      targetPriceRevisionHe:
+        nasdaqSum?.oneYrTarget && nasdaqSum.oneYrTarget > 0
+          ? `יעד קונצנזוס $${nasdaqSum.oneYrTarget.toFixed(2)}`
+          : undefined,
+      deepAnalysis: {
+        revenueBreakdown: `${resolvedName}: Annual SEC revenue ${secRevStr || actualRevenue || consensusRevenue || 'N/A'}${revYoYStr ? ` (${revYoYStr} YoY)` : ''}.`,
+        revenueBreakdownHe: `${resolvedName} — הכנסות מדווחות ב-SEC: ${secRevStr || actualRevenue || consensusRevenue || 'לא דווח'}${revYoYStr ? ` (${revYoYStr} משנה שעברה)` : ''}.`,
+        operatingMarginAnalysis: `Operating Margin: ${secOpMargin ? `${secOpMargin}%` : 'N/A'} | Free Cash Flow: ${secFcfStr || 'N/A'}.`,
+        operatingMarginAnalysisHe: `מרווח תפעולי מדווח: ${secOpMargin ? `${secOpMargin}%` : 'לא דווח'} | תזרים מזומנים חופשי (FCF): ${secFcfStr || 'לא דווח'}.`,
+        managementTone: (secSnap?.revenueYoYPct ?? 0) > 8 ? 'Bullish' : 'Neutral',
+        managementToneHe: (secSnap?.revenueYoYPct ?? 0) > 8 ? 'חיובי (Bullish)' : 'מאוזן (Neutral)',
+        keyQuotes: [
+          `Verified SEC filing period ${secSnap?.periodEnd || 'Latest'} — Cash: ${fmtRev(secSnap?.cashB) || 'N/A'}, Debt: ${fmtRev(secSnap?.debtB) || 'N/A'}.`,
+        ],
+        keyQuotesHe: [
+          `נתוני מאזן מאומתים (תקופת ${secSnap?.periodEnd || 'אחרונה'}): מזומנים בקופה ${fmtRev(secSnap?.cashB) || '—'}, סך חוב ${fmtRev(secSnap?.debtB) || '—'}.`,
+        ],
+        guidanceCommentary: liveQ && liveQ.source !== 'fallback_estimate'
+          ? `Current live market quote: $${liveQ.price.toFixed(2)} (${liveQ.changePercent >= 0 ? '+' : ''}${liveQ.changePercent}%).`
+          : `Monitor management forward guidance and SEC cash conversion.`,
+        guidanceCommentaryHe: liveQ && liveQ.source !== 'fallback_estimate'
+          ? `מחיר שוק חי כרגע: $${liveQ.price.toFixed(2)} (${liveQ.changePercent >= 0 ? '+' : ''}${liveQ.changePercent}%). יש לעקוב אחר עדכון תחזיות ההנהלה.`
+          : `יש לעקוב אחר עדכון התחזיות והמרת התזרים בדו״ח הקרוב.`,
+        catalystsAndRisks: {
+          bullPoints: [
+            secFcfStr ? `Reported FCF generation of ${secFcfStr}` : 'Institutional filing coverage available',
+            netDebtVal !== null && netDebtVal <= 0 ? 'Net cash balance sheet flexibility' : 'Disciplined capital allocation',
+          ],
+          bullPointsHe: [
+            secFcfStr ? `ייצור תזרים חופשי מבוקר (FCF) של ${secFcfStr}` : 'מעקב פונדמנטלי שוטף זמין',
+            netDebtVal !== null && netDebtVal <= 0 ? 'עודף מזומנים נטו במאזן (Net Cash)' : 'משמעת פיננסית בניהול החוב',
+          ],
+          bearPoints: ['Macroeconomic demand sensitivity and post-earnings volatility'],
+          bearPointsHe: ['רגישות להאטה בהוצאות לקוחות ותנודתיות סביב פרסום הדוח'],
+        },
+        institutionalVerdict: {
+          action: (secSnap?.revenueYoYPct ?? 0) > 10 && (secSnap?.fcfB ?? 0) > 0 ? 'ACCUMULATE_ON_DIP' : 'HOLD',
+          actionHe: (secSnap?.revenueYoYPct ?? 0) > 10 && (secSnap?.fcfB ?? 0) > 0 ? 'צבירה מבוקרת (Accumulate on Dip)' : 'מעקב והמתנה לדוח (Monitor)',
+          actionEn: (secSnap?.revenueYoYPct ?? 0) > 10 && (secSnap?.fcfB ?? 0) > 0 ? 'Accumulate on Dip' : 'Monitor / Hold',
+          targetPriceRevision:
+            nasdaqSum?.oneYrTarget && nasdaqSum.oneYrTarget > 0
+              ? `Wall St Target $${nasdaqSum.oneYrTarget.toFixed(2)}`
+              : liveQ && liveQ.source !== 'fallback_estimate'
+              ? `Ref Price $${liveQ.price.toFixed(2)}`
+              : 'SEC Verified',
+          targetPriceRevisionHe:
+            nasdaqSum?.oneYrTarget && nasdaqSum.oneYrTarget > 0
+              ? `יעד קונצנזוס $${nasdaqSum.oneYrTarget.toFixed(2)}`
+              : liveQ && liveQ.source !== 'fallback_estimate'
+              ? `מחיר ייחוס $${liveQ.price.toFixed(2)}`
+              : 'מאומת SEC EDGAR',
+          confidenceScore: secSnap ? 90 : 80,
+          verdictMemoHe: secSnap
+            ? `ניתוח מבוסס דיווחי SEC רשמיים עבור ${resolvedName}: הכנסות ${secRevStr || '—'}, FCF של ${secFcfStr || '—'}, ומינוף ${netDebtVal !== null && netDebtVal <= 0 ? 'בעודף מזומנים' : 'מבוקר'}.`
+            : `נתוני הדוח הושלמו ממקורות השוק הזמינים. מומלץ לעקוב אחר תגובת השוק לאחר השיחה.`,
+          verdictMemoEn: `Grounded in SEC EDGAR filings for ${resolvedName}. Track forward margin and cash flow execution.`,
+        },
+      },
+      source: secSnap ? 'sec_edgar_grounded_engine' : 'deterministic_engine',
+    });
 
     const ai = getAI();
     if (!isGeminiAvailable() || !ai) {
-      // Deterministic SEC EDGAR + Yahoo Live Quote grounded teardown (no generic $10B stubs)
-      const [secSnap, liveQ] = await Promise.all([
-        fetchSecRealFinancialSnapshot(cleanTicker).catch(() => null),
-        fetchRealMarketQuote(cleanTicker).catch(() => null),
-      ]);
-
-      const fmtRev = (b?: number) => (b !== undefined ? (b >= 1 ? `$${b.toFixed(2)}B` : `$${(b * 1000).toFixed(1)}M`) : null);
-      const secRevStr = fmtRev(secSnap?.revenueB);
-      const secFcfStr = fmtRev(secSnap?.fcfB);
-      const secOpMargin =
-        secSnap?.operatingIncomeB !== undefined && secSnap?.revenueB && secSnap.revenueB > 0
-          ? ((secSnap.operatingIncomeB / secSnap.revenueB) * 100).toFixed(1)
-          : null;
-      const revYoYStr =
-        secSnap?.revenueYoYPct !== undefined
-          ? `${secSnap.revenueYoYPct >= 0 ? '+' : ''}${secSnap.revenueYoYPct.toFixed(1)}%`
-          : null;
-      const netDebtVal =
-        secSnap?.debtB !== undefined && secSnap?.cashB !== undefined ? secSnap.debtB - secSnap.cashB : null;
-      const resolvedName = secSnap?.entityName || liveQ?.companyName || companyName || `${cleanTicker} Corporation`;
-
-      res.json({
-        success: true,
-        ticker: cleanTicker,
-        companyName: resolvedName,
-        companyNameHe: resolvedName,
-        sector: secSnap?.sicDescription || 'Public Equities',
-        sectorHe: secSnap?.sicDescription || 'מניות ציבוריות בארה״ב',
-        actualRevenue: actualRevenue || consensusRevenue || secRevStr || 'מבוסס SEC EDGAR',
-        revenueYoY: revYoYStr || 'N/A',
-        deepAnalysis: {
-          revenueBreakdown: `${resolvedName}: Annual SEC revenue ${secRevStr || actualRevenue || consensusRevenue || 'N/A'}${revYoYStr ? ` (${revYoYStr} YoY)` : ''}.`,
-          revenueBreakdownHe: `${resolvedName} — הכנסות שנתיות מדווחות ב-SEC: ${secRevStr || actualRevenue || consensusRevenue || 'לא דווח'}${revYoYStr ? ` (${revYoYStr} משנה שעברה)` : ''}.`,
-          operatingMarginAnalysis: `Operating Margin: ${secOpMargin ? `${secOpMargin}%` : 'N/A'} | Free Cash Flow: ${secFcfStr || 'N/A'}.`,
-          operatingMarginAnalysisHe: `מרווח תפעולי מדווח: ${secOpMargin ? `${secOpMargin}%` : 'לא דווח'} | תזרים מזומנים חופשי (FCF): ${secFcfStr || 'לא דווח'}.`,
-          managementTone: (secSnap?.revenueYoYPct ?? 0) > 8 ? 'Bullish' : 'Neutral',
-          managementToneHe: (secSnap?.revenueYoYPct ?? 0) > 8 ? 'חיובי (Bullish)' : 'מאוזן (Neutral)',
-          keyQuotes: [
-            `Verified SEC filing period ${secSnap?.periodEnd || 'Latest'} — Cash: ${fmtRev(secSnap?.cashB) || 'N/A'}, Debt: ${fmtRev(secSnap?.debtB) || 'N/A'}.`,
-          ],
-          keyQuotesHe: [
-            `נתוני מאזן מאומתים (תקופת ${secSnap?.periodEnd || 'אחרונה'}): מזומנים בקופה ${fmtRev(secSnap?.cashB) || '—'}, סך חוב ${fmtRev(secSnap?.debtB) || '—'}.`,
-          ],
-          guidanceCommentary: liveQ && liveQ.source !== 'fallback_estimate'
-            ? `Current live market quote: $${liveQ.price.toFixed(2)} (${liveQ.changePercent >= 0 ? '+' : ''}${liveQ.changePercent}%).`
-            : `Monitor management forward guidance and SEC cash conversion.`,
-          guidanceCommentaryHe: liveQ && liveQ.source !== 'fallback_estimate'
-            ? `מחיר שוק חי כרגע: $${liveQ.price.toFixed(2)} (${liveQ.changePercent >= 0 ? '+' : ''}${liveQ.changePercent}%). יש לעקוב אחר עדכון תחזיות ההנהלה.`
-            : `יש לעקוב אחר עדכון התחזיות והמרת התזרים בדו״ח הקרוב.`,
-          catalystsAndRisks: {
-            bullPoints: [
-              secFcfStr ? `Reported FCF generation of ${secFcfStr}` : 'Institutional filing coverage available',
-              netDebtVal !== null && netDebtVal <= 0 ? 'Net cash balance sheet flexibility' : 'Disciplined capital allocation',
-            ],
-            bullPointsHe: [
-              secFcfStr ? `ייצור תזרים חופשי מבוקר (FCF) של ${secFcfStr}` : 'מעקב פונדמנטלי שוטף זמין',
-              netDebtVal !== null && netDebtVal <= 0 ? 'עודף מזומנים נטו במאזן (Net Cash)' : 'משמעת פיננסית בניהול החוב',
-            ],
-            bearPoints: ['Macroeconomic demand sensitivity and post-earnings volatility'],
-            bearPointsHe: ['רגישות להאטה בהוצאות לקוחות ותנודתיות סביב פרסום הדוח'],
-          },
-          institutionalVerdict: {
-            action: (secSnap?.revenueYoYPct ?? 0) > 10 && (secSnap?.fcfB ?? 0) > 0 ? 'ACCUMULATE_ON_DIP' : 'HOLD',
-            actionHe: (secSnap?.revenueYoYPct ?? 0) > 10 && (secSnap?.fcfB ?? 0) > 0 ? 'צבירה מבוקרת (Accumulate on Dip)' : 'מעקב והמתנה לדוח (Monitor)',
-            actionEn: (secSnap?.revenueYoYPct ?? 0) > 10 && (secSnap?.fcfB ?? 0) > 0 ? 'Accumulate on Dip' : 'Monitor / Hold',
-            targetPriceRevision: liveQ && liveQ.source !== 'fallback_estimate' ? `Ref Price $${liveQ.price.toFixed(2)}` : 'SEC Verified',
-            targetPriceRevisionHe: liveQ && liveQ.source !== 'fallback_estimate' ? `מחיר ייחוס $${liveQ.price.toFixed(2)}` : 'מאומת SEC EDGAR',
-            confidenceScore: secSnap ? 90 : 80,
-            verdictMemoHe: secSnap
-              ? `ניתוח מבוסס דיווחי SEC רשמיים עבור ${resolvedName}: הכנסות ${secRevStr || '—'}, FCF של ${secFcfStr || '—'}, ומינוף ${netDebtVal !== null && netDebtVal <= 0 ? 'בעודף מזומנים' : 'מבוקר'}.`
-              : `נתוני הדוח הושלמו ממקורות השוק הזמינים. מומלץ לעקוב אחר תגובת השוק לאחר השיחה.`,
-            verdictMemoEn: `Grounded in SEC EDGAR filings for ${resolvedName}. Track forward margin and cash flow execution.`,
-          },
-        },
-        source: secSnap ? 'sec_edgar_grounded_engine' : 'deterministic_engine',
-      });
+      res.json(buildDeterministicEarningsPayload());
       return;
     }
 
-    // Call Gemini for custom or live report teardown
+    // Call Gemini for custom or live report teardown with grounded SEC EDGAR + Yahoo live context
     const prompt = `You are a Senior Wall Street Managing Director specializing in Quarterly Earnings Analysis and Conference Call Teardowns for long-term compounders.
 Analyze the following corporate earnings report:
-Company: ${cleanTicker} (${companyName || ''})
-Quarter: ${fiscalQuarter || 'Latest Quarter'}
+Company: ${cleanTicker} (${resolvedName})
+Quarter / Latest SEC Period: ${secSnap?.periodEnd || fiscalQuarter || 'Latest Quarter'}
+Live Market Price: ${liveQ?.price ? `$${liveQ.price.toFixed(2)}` : 'N/A'} | Wall St 1Y Target: ${nasdaqSum?.oneYrTarget ? `$${nasdaqSum.oneYrTarget.toFixed(2)}` : 'N/A'}
+Verified SEC Revenue (TTM/FY): ${secRevStr || 'N/A'} (${revYoYStr || 'N/A'} YoY) | Verified SEC FCF: ${secFcfStr || 'N/A'}
 Consensus EPS: ${consensusEPS || 'N/A'} | Actual EPS: ${actualEPS || 'N/A'}
-Consensus Revenue: ${consensusRevenue || 'N/A'} | Actual Revenue: ${actualRevenue || 'N/A'}
+Consensus Revenue: ${consensusRevenue || secRevStr || 'N/A'} | Actual Revenue: ${actualRevenue || secRevStr || 'N/A'}
 Guidance: ${guidanceVerdict || 'N/A'}
 
 Provide an institutional deep teardown. Return strictly a JSON object with:
@@ -2634,25 +2882,30 @@ Provide an institutional deep teardown. Return strictly a JSON object with:
   }
 }`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
-
-    const parsed = safeParseJsonObject(response.text || '');
-    if (parsed) {
-      res.json({
-        success: true,
-        ticker: cleanTicker,
-        deepAnalysis: parsed,
-        source: 'gemini_ai_live',
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+        },
       });
-      return;
+
+      const parsed = safeParseJsonObject(response.text || '');
+      if (parsed) {
+        const base = buildDeterministicEarningsPayload();
+        res.json({
+          ...base,
+          deepAnalysis: parsed,
+          source: 'gemini_ai_live',
+        });
+        return;
+      }
+    } catch (aiErr: any) {
+      recordGeminiError(aiErr);
     }
-    throw new Error('Could not parse AI response');
+
+    res.json(buildDeterministicEarningsPayload());
   } catch (error: any) {
     recordGeminiError(error);
     console.error('Error in analyze-earnings-report:', error);
@@ -3701,123 +3954,11 @@ app.post('/api/analyze-ticker', async (req, res) => {
       fetchSecRealFinancialSnapshot(cleanTicker).catch(() => null),
     ]);
 
-    // Check if pre-computed in universe first — refresh live price, live marketCap & valuation multiples
+    // Check if pre-computed in universe first — refresh live price, live marketCap & valuation multiples via shared helper
     const existing = TOP_20_SUMMARY_LIST.find((s) => s.ticker === cleanTicker);
     if (existing) {
-      const cloned: any = JSON.parse(JSON.stringify(existing));
-      if (liveQuote && typeof liveQuote.price === 'number' && liveQuote.price > 0) {
-        cloned.currentPrice = `$${liveQuote.price.toFixed(2)}`;
-      }
-      if (nasdaqSummary?.marketCapB && nasdaqSummary.marketCapB > 0) {
-        cloned.marketCap =
-          nasdaqSummary.marketCapB >= 1000
-            ? `$${(nasdaqSummary.marketCapB / 1000).toFixed(2)}T`
-            : nasdaqSummary.marketCapB < 10
-            ? `$${nasdaqSummary.marketCapB.toFixed(2)}B`
-            : `$${nasdaqSummary.marketCapB.toFixed(1)}B`;
-      }
-
-      // Refresh trailing multiples & SEC figures dynamically using live market cap & audited SEC XBRL
-      const parseBillions = (valStr?: string): number => {
-        if (!valStr) return NaN;
-        const m = String(valStr).match(/(-?[0-9.,]+)\s*([TMB])?/i);
-        if (!m) return NaN;
-        const n = parseFloat(m[1].replace(/,/g, ''));
-        if (isNaN(n)) return NaN;
-        const unit = (m[2] || 'B').toUpperCase();
-        if (unit === 'T') return n * 1000;
-        if (unit === 'M') return n / 1000;
-        return n;
-      };
-      const fmtB = (b: number) => (Math.abs(b) < 0.5 && b !== 0 ? `$${(b * 1000).toFixed(1)}M` : `$${b.toFixed(2)}B`);
-
-      if (secSnapshot) {
-        if (secSnapshot.revenueB && secSnapshot.revenueB > 0 && cloned.growth?.revenueTTM) {
-          cloned.growth.revenueTTM.value = fmtB(secSnapshot.revenueB);
-        }
-        if (secSnapshot.fcfB !== undefined && cloned.financialQuality?.fcfTTM) {
-          cloned.financialQuality.fcfTTM.value = fmtB(secSnapshot.fcfB);
-        }
-        if (secSnapshot.cashB !== undefined && cloned.financialQuality?.cashAndEquivalents) {
-          cloned.financialQuality.cashAndEquivalents.value = fmtB(secSnapshot.cashB);
-        }
-        if (secSnapshot.debtB !== undefined && secSnapshot.cashB !== undefined && cloned.financialQuality?.netDebt) {
-          const nd = secSnapshot.debtB - secSnapshot.cashB;
-          cloned.financialQuality.netDebt.value = nd < 0 ? `-$${Math.abs(nd).toFixed(2)}B (Net Cash)` : `$${nd.toFixed(2)}B`;
-        }
-      }
-
-      const liveCapB = nasdaqSummary?.marketCapB || parseBillions(cloned.marketCap);
-      const revB = secSnapshot?.revenueB || parseBillions(cloned.growth?.revenueTTM?.value);
-      const fcfB = secSnapshot?.fcfB ?? parseBillions(cloned.financialQuality?.fcfTTM?.value);
-      const netDebtB =
-        secSnapshot?.debtB !== undefined && secSnapshot?.cashB !== undefined
-          ? secSnapshot.debtB - secSnapshot.cashB
-          : parseBillions(cloned.financialQuality?.netDebt?.value);
-
-      if (secSnapshot && revB > 0) {
-        if (secSnapshot.revenueYoYPct !== undefined && cloned.growth?.revenueYoY) {
-          cloned.growth.revenueYoY.value = `${secSnapshot.revenueYoYPct >= 0 ? '+' : ''}${secSnapshot.revenueYoYPct.toFixed(1)}%`;
-        }
-        if (secSnapshot.grossProfitB && cloned.financialQuality?.grossMargin) {
-          cloned.financialQuality.grossMargin.value = `${Math.min(95, Math.max(5, (secSnapshot.grossProfitB / revB) * 100)).toFixed(1)}%`;
-        }
-        if (secSnapshot.operatingIncomeB !== undefined && cloned.financialQuality?.operatingMargin) {
-          cloned.financialQuality.operatingMargin.value = `${Math.min(85, Math.max(-50, (secSnapshot.operatingIncomeB / revB) * 100)).toFixed(1)}%`;
-        }
-        if (secSnapshot.netIncomeB !== undefined && cloned.financialQuality?.netMargin) {
-          cloned.financialQuality.netMargin.value = `${Math.min(85, Math.max(-50, (secSnapshot.netIncomeB / revB) * 100)).toFixed(1)}%`;
-        }
-        if (!isNaN(fcfB) && cloned.financialQuality?.fcfMargin) {
-          cloned.financialQuality.fcfMargin.value = `${Math.min(85, Math.max(-80, (fcfB / revB) * 100)).toFixed(1)}%`;
-        }
-      }
-
-      if (liveCapB > 0 && cloned.valuation) {
-        if (!isNaN(fcfB) && fcfB > 0) {
-          const evB = Math.max(0.2, liveCapB + (isNaN(netDebtB) ? 0 : netDebtB));
-          if (cloned.valuation.fcfYield) cloned.valuation.fcfYield.value = `${((fcfB / liveCapB) * 100).toFixed(2)}%`;
-          if (cloned.valuation.evToFCF) cloned.valuation.evToFCF.value = `${(evB / fcfB).toFixed(1)}x`;
-        } else if (!isNaN(fcfB) && fcfB <= 0) {
-          if (cloned.valuation.fcfYield) cloned.valuation.fcfYield.value = `${((fcfB / liveCapB) * 100).toFixed(2)}%`;
-        }
-        if (!isNaN(revB) && revB > 0 && cloned.valuation.psRatio) {
-          cloned.valuation.psRatio.value = `${(liveCapB / revB).toFixed(1)}x`;
-        }
-        // Guard against one-time unrealized investment / spin-off gains inflating GAAP Net Income > 1.45x Operating Income
-        const secOpB = secSnapshot?.operatingIncomeB;
-        const secNetB = secSnapshot?.netIncomeB;
-        const normalizedEarnB =
-          secOpB && secOpB > 0 && (!secNetB || secNetB > secOpB * 1.45 || secNetB <= 0)
-            ? Number((secOpB * 0.85).toFixed(2))
-            : secNetB;
-        if (normalizedEarnB && normalizedEarnB > 0 && cloned.valuation.peTTM) {
-          const calcPe = liveCapB / normalizedEarnB;
-          cloned.valuation.peTTM.value = `${calcPe.toFixed(1)}x`;
-          if (cloned.valuation.forwardPE) {
-            cloned.valuation.forwardPE.value = `${(calcPe * 0.90).toFixed(1)}x`;
-          }
-        }
-      }
-
-      if (nasdaqSummary?.divYieldPct !== undefined && cloned.perShareValueCreation) {
-        cloned.perShareValueCreation.dividendYield = `${nasdaqSummary.divYieldPct.toFixed(2)}%`;
-      }
-
-      if (nasdaqSummary?.oneYrTarget && nasdaqSummary.oneYrTarget > 0 && cloned.analysts?.averagePriceTarget) {
-        cloned.analysts.averagePriceTarget.value = `$${nasdaqSummary.oneYrTarget.toFixed(2)}`;
-        cloned.analysts.averagePriceTarget.source = 'Nasdaq / Wall St Consensus';
-      }
-
-      if (cloned.analysts?.averagePriceTarget?.value && liveQuote?.price > 0) {
-        const tgtNum = parseFloat(String(cloned.analysts.averagePriceTarget.value).replace(/[^0-9.]/g, ''));
-        if (!isNaN(tgtNum) && tgtNum > 0) {
-          const upsidePct = ((tgtNum - liveQuote.price) / liveQuote.price) * 100;
-          cloned.analysts.impliedAnalystUpside = `${upsidePct >= 0 ? '+' : ''}${upsidePct.toFixed(1)}%`;
-        }
-      }
-
-      const localized = localizeStock(cloned, safeLang);
+      const enriched = enrichTopStockWithLiveData(existing, liveQuote, nasdaqSummary, secSnapshot);
+      const localized = localizeStock(enriched, safeLang);
       res.json({ stock: localized, source: 'precomputed_sec_live_grounded' });
       return;
     }
@@ -4101,8 +4242,14 @@ Return ONLY a valid JSON object matching this exact TypeScript structure:
     }
 
     if (generatedStock && generatedStock.ticker) {
+      generatedStock._groundedSource = 'gemini_realtime_sec_grounded';
       if (liveQuote && liveQuote.price > 0) {
         generatedStock.currentPrice = `$${liveQuote.price.toFixed(2)}`;
+      }
+      const scaledCap = resolveScaledMarketCapB(nasdaqSummary, liveQuote?.price, secSnapshot?.sharesM);
+      if (scaledCap && scaledCap > 0) {
+        generatedStock.marketCap =
+          scaledCap >= 1000 ? `$${(scaledCap / 1000).toFixed(2)}T` : scaledCap < 10 ? `$${scaledCap.toFixed(2)}B` : `$${scaledCap.toFixed(1)}B`;
       }
       res.json({ stock: generatedStock, source: 'gemini_realtime_sec_grounded' });
       return;
@@ -4141,11 +4288,13 @@ Return ONLY a valid JSON object matching this exact TypeScript structure:
 
 interface NasdaqMarketSummary {
   marketCapB?: number;
+  prevClose?: number;
   divYieldPct?: number;
   oneYrTarget?: number;
 }
 
 const nasdaqSummaryCache = new Map<string, { data: NasdaqMarketSummary | null; expiresAt: number }>();
+const inFlightNasdaqSummary = new Map<string, Promise<NasdaqMarketSummary | null>>();
 
 async function fetchNasdaqMarketSummary(ticker: string): Promise<NasdaqMarketSummary | null> {
   const cleanTicker = ticker.toUpperCase().trim().replace(/-/g, '.');
@@ -4153,42 +4302,55 @@ async function fetchNasdaqMarketSummary(ticker: string): Promise<NasdaqMarketSum
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
   }
-  try {
-    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-    const res = await fetch(`https://api.nasdaq.com/api/quote/${encodeURIComponent(cleanTicker)}/summary?assetclass=stocks`, {
-      headers: { 'User-Agent': ua, Accept: 'application/json' },
-      signal: AbortSignal.timeout(4500),
-    });
-    if (!res.ok) {
-      nasdaqSummaryCache.set(cleanTicker, { data: null, expiresAt: Date.now() + 10 * 60 * 1000 });
+  const inFlight = inFlightNasdaqSummary.get(cleanTicker);
+  if (inFlight) return inFlight;
+
+  const promise = (async (): Promise<NasdaqMarketSummary | null> => {
+    try {
+      const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+      const res = await fetch(`https://api.nasdaq.com/api/quote/${encodeURIComponent(cleanTicker)}/summary?assetclass=stocks`, {
+        headers: { 'User-Agent': ua, Accept: 'application/json' },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) {
+        nasdaqSummaryCache.set(cleanTicker, { data: null, expiresAt: Date.now() + 15000 });
+        return null;
+      }
+      const json: any = await res.json();
+      const sd = json?.data?.summaryData;
+      if (!sd || typeof sd !== 'object') {
+        nasdaqSummaryCache.set(cleanTicker, { data: null, expiresAt: Date.now() + 15000 });
+        return null;
+      }
+      const mcapRaw = String(sd.MarketCap?.value || '').replace(/,/g, '');
+      const mcapNum = Number(mcapRaw);
+      const marketCapB = !isNaN(mcapNum) && mcapNum > 0 ? Number((mcapNum / 1e9).toFixed(3)) : undefined;
+      const prevRaw = String(sd.PreviousClose?.value || '').replace(/[^0-9.]/g, '');
+      const prevNum = parseFloat(prevRaw);
+      const prevClose = !isNaN(prevNum) && prevNum > 0 ? prevNum : undefined;
+      const yieldRaw = String(sd.Yield?.value || '').replace(/[^0-9.]/g, '');
+      const divYieldNum = parseFloat(yieldRaw);
+      const divYieldPct = !isNaN(divYieldNum) && divYieldNum >= 0 ? divYieldNum : undefined;
+      const targetRaw = String(sd.OneYrTarget?.value || '').replace(/[^0-9.]/g, '');
+      const targetNum = parseFloat(targetRaw);
+      const oneYrTarget = !isNaN(targetNum) && targetNum > 0 ? Number(targetNum.toFixed(2)) : undefined;
+      if (marketCapB === undefined && divYieldPct === undefined && oneYrTarget === undefined) {
+        nasdaqSummaryCache.set(cleanTicker, { data: null, expiresAt: Date.now() + 15000 });
+        return null;
+      }
+      const result: NasdaqMarketSummary = { marketCapB, prevClose, divYieldPct, oneYrTarget };
+      nasdaqSummaryCache.set(cleanTicker, { data: result, expiresAt: Date.now() + 30 * 60 * 1000 });
+      return result;
+    } catch {
+      nasdaqSummaryCache.set(cleanTicker, { data: null, expiresAt: Date.now() + 5000 });
       return null;
+    } finally {
+      inFlightNasdaqSummary.delete(cleanTicker);
     }
-    const json: any = await res.json();
-    const sd = json?.data?.summaryData;
-    if (!sd || typeof sd !== 'object') {
-      nasdaqSummaryCache.set(cleanTicker, { data: null, expiresAt: Date.now() + 10 * 60 * 1000 });
-      return null;
-    }
-    const mcapRaw = String(sd.MarketCap?.value || '').replace(/,/g, '');
-    const mcapNum = Number(mcapRaw);
-    const marketCapB = !isNaN(mcapNum) && mcapNum > 0 ? Number((mcapNum / 1e9).toFixed(3)) : undefined;
-    const yieldRaw = String(sd.Yield?.value || '').replace(/[^0-9.]/g, '');
-    const divYieldNum = parseFloat(yieldRaw);
-    const divYieldPct = !isNaN(divYieldNum) && divYieldNum >= 0 ? divYieldNum : undefined;
-    const targetRaw = String(sd.OneYrTarget?.value || '').replace(/[^0-9.]/g, '');
-    const targetNum = parseFloat(targetRaw);
-    const oneYrTarget = !isNaN(targetNum) && targetNum > 0 ? Number(targetNum.toFixed(2)) : undefined;
-    if (marketCapB === undefined && divYieldPct === undefined && oneYrTarget === undefined) {
-      nasdaqSummaryCache.set(cleanTicker, { data: null, expiresAt: Date.now() + 10 * 60 * 1000 });
-      return null;
-    }
-    const result: NasdaqMarketSummary = { marketCapB, divYieldPct, oneYrTarget };
-    nasdaqSummaryCache.set(cleanTicker, { data: result, expiresAt: Date.now() + 30 * 60 * 1000 });
-    return result;
-  } catch {
-    nasdaqSummaryCache.set(cleanTicker, { data: null, expiresAt: Date.now() + 5 * 60 * 1000 });
-    return null;
-  }
+  })();
+
+  inFlightNasdaqSummary.set(cleanTicker, promise);
+  return promise;
 }
 
 interface SecRealFinancialSnapshot {
@@ -4617,16 +4779,13 @@ function generateFallbackStockAudit(
   const resolvedSector = known?.sector || mapSicToGicsSector(sec?.sicDescription);
   const resolvedIndustry = known?.industry || sec?.sicDescription || 'Publicly Traded Equity';
 
-  // Prefer official live exchange Market Cap from Nasdaq API (accurate for ADRs & multi-class shares), then SEC shares * live price
-  const secMarketCapB =
-    sec?.sharesM && sec.sharesM > 0
-      ? Number(((sec.sharesM / 1000) * priceNum).toFixed(2))
-      : undefined;
+  // Scale Nasdaq official marketCap using livePrice / prevClose so sharp daily moves update cap & P/E instantaneously
   const knownCapMatch = (known?.cap || '').match(/([0-9.]+)([TB])/i);
   const parsedKnownCapB = knownCapMatch
     ? parseFloat(knownCapMatch[1]) * (knownCapMatch[2].toUpperCase() === 'T' ? 1000 : 1)
     : undefined;
-  const capB = nasdaqSummary?.marketCapB || secMarketCapB || parsedKnownCapB || Number((priceNum * 0.15).toFixed(2));
+  const scaledNasdaqCapB = resolveScaledMarketCapB(nasdaqSummary, priceNum, sec?.sharesM);
+  const capB = scaledNasdaqCapB || parsedKnownCapB || Number((priceNum * 0.15).toFixed(2));
   const resolvedCapStr = capB >= 1000 ? `$${(capB / 1000).toFixed(2)}T` : capB < 10 ? `$${capB.toFixed(2)}B` : `$${capB.toFixed(1)}B`;
   const fmtMoneyB = (valB: number): string => {
     const abs = Math.abs(valB);
@@ -4993,6 +5152,7 @@ function generateFallbackStockAudit(
     fiveYearGrowthDrivers: growthDrivers,
     primaryFailureRisks: failureRisks,
     whyInTopUniverse: whyUniverse,
+    _groundedSource: sec ? 'sec_xbrl_grounded_model' : 'grounded_institutional_sec_model',
   };
 }
 

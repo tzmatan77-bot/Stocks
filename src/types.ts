@@ -233,6 +233,7 @@ export interface ResearchStock {
   liveChangePercent?: number;
   liveChangeAmount?: number;
   lastLiveTime?: string;
+  _groundedSource?: string;
   
   // Scores
   investmentScore: number; // 0-100

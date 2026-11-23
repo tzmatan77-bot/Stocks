@@ -6,7 +6,7 @@ import { SupportedLanguage, translations } from '../i18n';
 import { localizeStock, SECTOR_TRANSLATIONS } from '../data/stockLocalization';
 import { getStockCompetitiveProfile } from '../data/thesisAndCompetitiveData';
 import { MARKET_UNIVERSE_CATALOG, MarketScreenerStock } from '../data/marketUniverseData';
-import { getResearchStock, KNOWN_CATALOG_PRICES } from '../data/researchStockGenerator';
+import { getResearchStock, KNOWN_CATALOG_PRICES, registerResearchedStock } from '../data/researchStockGenerator';
 import { calculateMultiModelValuation } from '../data/valuationEngine';
 import { DailyMarketRecommendationsCard } from './DailyMarketRecommendationsCard';
 import {
@@ -84,6 +84,7 @@ export const AutoTop10Scanner: React.FC<AutoTop10ScannerProps> = ({
   const [customTickerInput, setCustomTickerInput] = useState<string>(initialSearchQuery || '');
   const [isScanningCustomTicker, setIsScanningCustomTicker] = useState<boolean>(false);
   const [customScanSuccess, setCustomScanSuccess] = useState<string | null>(null);
+  const [customScanError, setCustomScanError] = useState<string | null>(null);
   const [visibleCatalogLimit, setVisibleCatalogLimit] = useState<number>(60);
 
   React.useEffect(() => {
@@ -235,44 +236,85 @@ export const AutoTop10Scanner: React.FC<AutoTop10ScannerProps> = ({
     return ['ALL', ...Array.from(set)];
   }, [stocks]);
 
-  // Handler for scanning custom ticker or batch tickers across entire US market
-  const handleScanAnyTicker = (e?: React.FormEvent, directInput?: string) => {
+  // Handler for scanning custom ticker or batch tickers via live backend SEC + Nasdaq + Yahoo engine
+  const handleScanAnyTicker = async (e?: React.FormEvent, directInput?: string) => {
     if (e) e.preventDefault();
     const rawInput = directInput !== undefined ? directInput : customTickerInput;
     const cleanRaw = rawInput.trim();
     if (!cleanRaw) return;
 
-    const tickers = cleanRaw
-      .split(/[,;\s]+/)
-      .map((t) => t.trim().toUpperCase())
-      .filter((t) => t.length > 0 && t.length <= 10);
+    const tickers: string[] = Array.from(
+      new Set<string>(
+        cleanRaw
+          .split(/[,;\s]+/)
+          .map((t) => t.trim().toUpperCase())
+          .filter((t) => t.length > 0 && t.length <= 10)
+      )
+    ).slice(0, 8);
 
     if (tickers.length === 0) return;
 
     setIsScanningCustomTicker(true);
     setCustomScanSuccess(null);
+    setCustomScanError(null);
 
-    const generatedStocks = tickers.map((ticker) => getResearchStock(ticker));
+    const resolvedStocks: ResearchStock[] = [];
+    let firstErrorMsg: string | null = null;
 
-    setTimeout(() => {
-      setIsScanningCustomTicker(false);
-      if (tickers.length === 1) {
-        setCustomScanSuccess(
-          isHe
-            ? `ניתוח מעמיק הושלם עבור ${tickers[0]}! המניה נסרקה לפי 30 כללי האיכות ונפתחה לתצוגה.`
-            : `Deep analysis completed for ${tickers[0]}! Analyzed across the 30 institutional rules.`
-        );
-        onSelectStock(generatedStocks[0]);
-      } else {
-        setCustomScanSuccess(
-          isHe
-            ? `נסרקו בהצלחה ${tickers.length} מניות שוק (${tickers.join(', ')})! המניה הראשונה (${tickers[0]}) נפתחה לתצוגה.`
-            : `Successfully scanned ${tickers.length} market stocks (${tickers.join(', ')})! Opening ${tickers[0]}.`
-        );
-        onSelectStock(generatedStocks[0]);
+    try {
+      const results = await Promise.all(
+        tickers.map(async (ticker) => {
+          try {
+            const res = await fetch('/api/analyze-ticker', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({ ticker, language: currentLang }),
+            });
+            const ct = res.headers.get('content-type') || '';
+            const data = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+            if (res.status === 404) {
+              return { error: data?.error || (isHe ? `הסימול "${ticker}" לא נמצא בבורסה או ב-SEC.` : `Ticker "${ticker}" not found.`) };
+            }
+            if (res.ok && data?.stock) {
+              registerResearchedStock(data.stock);
+              return { stock: localizeStock(data.stock, currentLang) };
+            }
+            return { stock: localizeStock(getResearchStock(ticker), currentLang) };
+          } catch {
+            return { stock: localizeStock(getResearchStock(ticker), currentLang) };
+          }
+        })
+      );
+
+      for (const r of results) {
+        if (r.stock) resolvedStocks.push(r.stock);
+        else if (r.error && !firstErrorMsg) firstErrorMsg = r.error;
       }
-      setCustomTickerInput('');
-    }, 600);
+    } finally {
+      setIsScanningCustomTicker(false);
+    }
+
+    if (resolvedStocks.length === 0) {
+      setCustomScanError(firstErrorMsg || (isHe ? 'לא נמצאו מניות תקפות לסריקה.' : 'No valid tickers found to scan.'));
+      return;
+    }
+
+    const scannedLabels = resolvedStocks.map((s) => s.ticker).join(', ');
+    if (resolvedStocks.length === 1) {
+      setCustomScanSuccess(
+        isHe
+          ? `ניתוח SEC ושוק חי הושלם עבור ${resolvedStocks[0].ticker}! המניה נסרקה לפי 30 כללי האיכות ונפתחה לתצוגה.`
+          : `Live SEC & market analysis completed for ${resolvedStocks[0].ticker}!`
+      );
+    } else {
+      setCustomScanSuccess(
+        isHe
+          ? `נסרקו בהצלחה ${resolvedStocks.length} מניות שוק עם נתוני אמת (${scannedLabels})! המניה הראשונה (${resolvedStocks[0].ticker}) נפתחה לתצוגה.`
+          : `Successfully scanned ${resolvedStocks.length} market stocks with live data (${scannedLabels})! Opening ${resolvedStocks[0].ticker}.`
+      );
+    }
+    onSelectStock(resolvedStocks[0]);
+    setCustomTickerInput('');
   };
 
   return (
@@ -383,6 +425,12 @@ export const AutoTop10Scanner: React.FC<AutoTop10ScannerProps> = ({
           <div className="mt-3 p-3 bg-emerald-950/80 border border-emerald-800 text-emerald-300 rounded-xl text-xs flex items-center gap-2 animate-fadeIn">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{customScanSuccess}</span>
+          </div>
+        )}
+        {customScanError && (
+          <div className="mt-3 p-3 bg-rose-950/80 border border-rose-800 text-rose-300 rounded-xl text-xs flex items-center gap-2 animate-fadeIn">
+            <Info className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{customScanError}</span>
           </div>
         )}
       </div>

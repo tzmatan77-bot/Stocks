@@ -467,6 +467,41 @@ export default function App() {
     }
   }, []);
 
+  const hydratingTickersRef = useRef<Set<string>>(new Set());
+
+  const ensureStockGrounded = useCallback(async (stock: ResearchStock) => {
+    const clean = stock?.ticker?.toUpperCase().trim();
+    if (!clean) return;
+    if (stock._groundedSource) return;
+    const alreadyGrounded = stocksRef.current.find((s) => s.ticker === clean && s._groundedSource);
+    if (alreadyGrounded) return;
+    if (hydratingTickersRef.current.has(clean)) return;
+
+    hydratingTickersRef.current.add(clean);
+    try {
+      const res = await fetch('/api/analyze-ticker', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ ticker: clean, language: currentLang }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = await res.json().catch(() => null);
+        if (data?.stock) {
+          registerResearchedStock(data.stock);
+          const grounded = localizeStock(data.stock, currentLang);
+          setStocks((prev) => [grounded, ...prev.filter((s) => s.ticker !== grounded.ticker)]);
+          setSelectedStockForDeepDive((prev) => (prev?.ticker === grounded.ticker ? grounded : prev));
+          setSelectedStockForModal((prev) => (prev?.ticker === grounded.ticker ? grounded : prev));
+        }
+      }
+    } catch {
+      // keep responsive fallback on transient error
+    } finally {
+      hydratingTickersRef.current.delete(clean);
+    }
+  }, [currentLang]);
+
   // Fetch from server API on mount
   useEffect(() => {
     async function loadUniverse() {
@@ -476,6 +511,7 @@ export default function App() {
         if (res.ok && contentType.includes('application/json')) {
           const data: UniverseAnalysisResult = await res.json();
           if (data && data.top20 && data.top20.length > 0) {
+            data.top20.forEach((s) => registerResearchedStock(s));
             setStocks(data.top20);
             if (data.top5 && data.top5.length > 0) {
               setSelectedStockForDeepDive(data.top5[0]);
@@ -595,8 +631,9 @@ export default function App() {
   };
 
   const handleSelectQuickTicker = (ticker: string) => {
-    const found = stocks.find((s) => s.ticker === ticker);
-    if (found) {
+    const clean = ticker.toUpperCase().trim();
+    const found = stocks.find((s) => s.ticker === clean);
+    if (found && found._groundedSource) {
       setSelectedStockForDeepDive(found);
       const stockSpecificTabs = [
         'dcf',
@@ -629,6 +666,9 @@ export default function App() {
     setSelectedStockForDeepDive(stock);
     setActiveTab(toolTab);
     handleRegisterTickers([clean]);
+    if (!stock._groundedSource) {
+      ensureStockGrounded(stock);
+    }
   };
 
   const handleAddStockToUniverse = (newStock: ResearchStock) => {
@@ -640,9 +680,32 @@ export default function App() {
   };
 
   const handleOpenDeepDive = (stock: ResearchStock) => {
-    setSelectedStockForDeepDive(stock);
+    const groundedMatch = stocksRef.current.find((s) => s.ticker === stock.ticker && s._groundedSource);
+    const resolved = stock._groundedSource ? stock : groundedMatch || stock;
+    setSelectedStockForDeepDive(resolved);
     setActiveTab('top5');
+    if (!resolved._groundedSource) {
+      ensureStockGrounded(resolved);
+    }
   };
+
+  const handleSelectStockForModal = useCallback((stock: ResearchStock) => {
+    const groundedMatch = stocksRef.current.find((s) => s.ticker === stock.ticker && s._groundedSource);
+    const resolved = stock._groundedSource ? stock : groundedMatch || stock;
+    setSelectedStockForModal(resolved);
+    if (!resolved._groundedSource) {
+      ensureStockGrounded(resolved);
+    }
+  }, [ensureStockGrounded]);
+
+  const handleSelectStockForDeepDive = useCallback((stock: ResearchStock) => {
+    const groundedMatch = stocksRef.current.find((s) => s.ticker === stock.ticker && s._groundedSource);
+    const resolved = stock._groundedSource ? stock : groundedMatch || stock;
+    setSelectedStockForDeepDive(resolved);
+    if (!resolved._groundedSource) {
+      ensureStockGrounded(resolved);
+    }
+  }, [ensureStockGrounded]);
 
   // Multi-Watchlist Actions (Unlimited Lists & Unlimited Stocks)
   const handleToggleWatchlist = (stock: ResearchStock) => {
@@ -910,7 +973,7 @@ export default function App() {
             livePrices={livePrices}
             onToggleWatchlist={handleToggleWatchlist}
             onAddToPortfolio={handleQuickAddToPortfolio}
-            onSelectStock={(stk) => setSelectedStockForModal(stk)}
+            onSelectStock={handleSelectStockForModal}
             onOpenDeepDive={handleOpenDeepDive}
             onNavigateTab={(tabId) => setActiveTab(tabId)}
             onSearchPrompt={(query) => {
@@ -933,7 +996,7 @@ export default function App() {
               watchlists={watchlists}
               onToggleWatchlist={handleToggleWatchlist}
               onAddToPortfolio={handleQuickAddToPortfolio}
-              onSelectStock={(stk) => setSelectedStockForModal(stk)}
+              onSelectStock={handleSelectStockForModal}
               onOpenDeepDive={handleOpenDeepDive}
               onSwitchSessionTab={(tabId) => setActiveTab(tabId)}
               currentLang={currentLang}
@@ -949,7 +1012,7 @@ export default function App() {
               watchlists={watchlists}
               onToggleWatchlist={handleToggleWatchlist}
               onAddToPortfolio={handleQuickAddToPortfolio}
-              onSelectStock={(stk) => setSelectedStockForModal(stk)}
+              onSelectStock={handleSelectStockForModal}
               onOpenDeepDive={handleOpenDeepDive}
               onSwitchSessionTab={(tabId) => setActiveTab(tabId)}
               currentLang={currentLang}
@@ -965,7 +1028,7 @@ export default function App() {
               onToggleWatchlist={handleToggleWatchlist}
               onAddToPortfolio={handleQuickAddToPortfolio}
               onOpenDeepDive={handleOpenDeepDive}
-              onSelectStock={(stk) => setSelectedStockForModal(stk)}
+              onSelectStock={handleSelectStockForModal}
               currentLang={currentLang}
             />
           )}
@@ -985,7 +1048,7 @@ export default function App() {
             stocks={stocks}
             livePrices={livePrices}
             onOpenDeepDive={handleOpenDeepDive}
-            onSelectStock={(stk) => setSelectedStockForModal(stk)}
+            onSelectStock={handleSelectStockForModal}
             currentLang={currentLang}
             onRefreshQuotes={handleManualRefreshPrices}
             onRegisterTickers={handleRegisterTickers}
@@ -1102,7 +1165,7 @@ export default function App() {
             onRemoveFromWatchlist={handleRemoveFromWatchlist}
             onAddFromWatchlistToPortfolio={handleAddFromWatchlistToPortfolio}
             onOpenDeepDive={handleOpenDeepDive}
-            onSelectStock={(stk) => setSelectedStockForModal(stk)}
+            onSelectStock={handleSelectStockForModal}
             onRegisterTickers={handleRegisterTickers}
             livePrices={livePrices}
             currentLang={currentLang}
@@ -1115,7 +1178,7 @@ export default function App() {
             top5Stocks={top5List}
             allStocks={stocks}
             selectedStock={selectedStockForDeepDive}
-            onSelectStock={(stk) => setSelectedStockForDeepDive(stk)}
+            onSelectStock={handleSelectStockForDeepDive}
             watchlist={watchlist}
             onToggleWatchlist={handleToggleWatchlist}
             onAddToPortfolio={handleQuickAddToPortfolio}
@@ -1146,7 +1209,7 @@ export default function App() {
             onToggleWatchlist={handleToggleWatchlist}
             onAddToPortfolio={handleQuickAddToPortfolio}
             livePrices={livePrices}
-            onSelectStock={(stk) => setSelectedStockForModal(stk)}
+            onSelectStock={handleSelectStockForModal}
             onOpenDeepDive={handleOpenDeepDive}
             currentLang={currentLang}
           />
@@ -1159,7 +1222,7 @@ export default function App() {
             watchlist={watchlist}
             onToggleWatchlist={handleToggleWatchlist}
             onAddToPortfolio={handleQuickAddToPortfolio}
-            onSelectStock={(stk) => setSelectedStockForModal(stk)}
+            onSelectStock={handleSelectStockForModal}
             onOpenDeepDive={handleOpenDeepDive}
             livePrices={livePrices}
             currentLang={currentLang}
@@ -1183,7 +1246,7 @@ export default function App() {
           <PortfolioSimulator
             stocks={stocks}
             onOpenDeepDive={handleOpenDeepDive}
-            onSelectStock={(stk) => setSelectedStockForModal(stk)}
+            onSelectStock={handleSelectStockForModal}
           />
         )}
 
@@ -1192,7 +1255,7 @@ export default function App() {
           <QuarterlyMonitor
             stocks={stocks}
             selectedStock={selectedStockForDeepDive}
-            onSelectStock={(stk) => setSelectedStockForDeepDive(stk)}
+            onSelectStock={handleSelectStockForDeepDive}
             currentLang={currentLang}
           />
         )}
