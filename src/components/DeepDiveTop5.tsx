@@ -542,22 +542,30 @@ export const DeepDiveTop5: React.FC<DeepDiveTop5Props> = ({
               </div>
 
               <div className="space-y-1 pt-3 border-t border-white/[0.06]">
-                <span className="text-xs text-slate-400 block">{isHe ? 'שיעורי רווחיות' : 'Profitability Margins'}</span>
-                <div className="text-sm font-semibold font-mono num-ltr text-slate-200">
-                  Op {currentStock.financialQuality.operatingMargin.value} · Net {currentStock.financialQuality.netMargin.value}
+                <span className="text-xs text-slate-400 block">{isHe ? 'מזומנים מול חוב (מאזן)' : 'Cash vs. Debt (Balance Sheet)'}</span>
+                <div className="text-sm font-semibold font-mono num-ltr text-cyan-300">
+                  {isHe ? 'קופה:' : 'Cash:'} {currentStock.financialQuality.cashAndEquivalents?.value || 'N/A'} | {isHe ? 'חוב נקי:' : 'Net Debt:'} {currentStock.financialQuality.netDebt.value}
                 </div>
-                <div className="text-[11px] text-slate-500 font-mono num-ltr">
-                  Gross {currentStock.financialQuality.grossMargin.value}
+                <div className="text-[11px] text-slate-400">
+                  {isHe ? 'מינוף Net Debt/EBITDA:' : 'Leverage:'} {currentStock.financialQuality.netDebtToEBITDA.value} ({currentStock.financialQuality.balanceSheetHealth})
                 </div>
               </div>
-
               <div className="space-y-1 pt-3 border-t border-white/[0.06]">
-                <span className="text-xs text-slate-400 block">{isHe ? 'מינוף וחוסן מאזני' : 'Balance Sheet Leverage'}</span>
-                <div className="text-sm font-semibold font-mono num-ltr text-cyan-300">
-                  Net Debt/EBITDA {currentStock.financialQuality.netDebtToEBITDA.value}
+                <span className="text-xs text-slate-400 block">{isHe ? 'שיעורי רווחיות ומגמה' : 'Profitability Margins & Trend'}</span>
+                <div className="text-sm font-semibold font-mono num-ltr text-slate-200">
+                  Gross {currentStock.financialQuality.grossMargin.value} | Op {currentStock.financialQuality.operatingMargin.value}
                 </div>
-                <div className="text-[11px] text-slate-500">
-                  {currentStock.financialQuality.balanceSheetHealth}
+                <div className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1 mt-0.5">
+                  <span>📈 {isHe ? 'מגמת שוליים: התרחבות סלקטיבית (Expansion)' : 'Margin Trend: Selective Expansion'}</span>
+                </div>
+              </div>
+              <div className="space-y-1 pt-3 border-t border-white/[0.06]">
+                <span className="text-xs text-slate-400 block">{isHe ? 'הכנסות קדימה ותחזית NTM' : 'Forward Revenue & NTM Outlook'}</span>
+                <div className="text-sm font-semibold font-mono num-ltr text-cyan-400">
+                  5Y CAGR {currentStock.growth.revenueCAGR5Y.value}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {isHe ? 'עקביות צמיחה:' : 'Consistency:'} {currentStock.growth.consistencyYearsGrowth}
                 </div>
               </div>
             </div>
