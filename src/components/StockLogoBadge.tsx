@@ -3,6 +3,19 @@ import { TICKER_DOMAIN_MAP } from '../data/tickerLogoData';
 
 // High-fidelity dedicated inline SVGs for guaranteed instantaneous rendering without external dependencies
 const DEDICATED_VECTOR_LOGOS: Record<string, (className: string) => React.ReactNode> = {
+  // SanDisk - Official Red Sandisk Logotype
+  SNDK: (cls) => (
+    <svg viewBox="0 0 120 28" fill="none" className={cls} xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+      <path d="M12.5 4.2h3.2v14.1h-3.2V4.2zm0-3.5h3.2v2.2h-3.2V.7z" fill="#E61C24"/>
+      <path d="M5.2 9.1c-1.2 0-2.1.4-2.7 1.2-.6.8-.9 1.9-.9 3.2 0 1.3.3 2.4.9 3.2.6.8 1.5 1.2 2.7 1.2 1.1 0 2-.4 2.6-1.1v1h3.1V5.2h-3.1v1.1c-.6-.7-1.5-1.1-2.6-1.2zm.4 6.8c-.8 0-1.4-.3-1.8-.9-.4-.6-.6-1.4-.6-2.4 0-1 .2-1.8.6-2.4.4-.6 1-.9 1.8-.9.8 0 1.4.3 1.8.9.4.6.6 1.4.6 2.4 0 1-.2 1.8-.6 2.4-.4.6-1 .9-1.8.9z" fill="#E61C24"/>
+      <path d="M24.8 9.1c-1.2 0-2.1.4-2.7 1.2-.6.8-.9 1.9-.9 3.2 0 1.3.3 2.4.9 3.2.6.8 1.5 1.2 2.7 1.2 1.1 0 2-.4 2.6-1.1v1h3.1V5.2h-3.1v1.1c-.6-.7-1.5-1.1-2.6-1.2zm.4 6.8c-.8 0-1.4-.3-1.8-.9-.4-.6-.6-1.4-.6-2.4 0-1 .2-1.8.6-2.4.4-.6 1-.9 1.8-.9.8 0 1.4.3 1.8.9.4.6.6 1.4.6 2.4 0 1-.2 1.8-.6 2.4-.4.6-1 .9-1.8.9z" fill="#E61C24"/>
+      <path d="M37.5 5.5l-3.8 12.8h3.3l.9-3.3h4.4l.9 3.3h3.4L43.4 5.5h-5.9zm1.3 7.1l1.6-5.8 1.6 5.8h-3.2z" fill="#E61C24"/>
+      <path d="M54.5 9.1c-1.2 0-2.1.4-2.7 1.2-.6.8-.9 1.9-.9 3.2 0 1.3.3 2.4.9 3.2.6.8 1.5 1.2 2.7 1.2 1.1 0 2-.4 2.6-1.1v1h3.1V5.2h-3.1v1.1c-.6-.7-1.5-1.1-2.6-1.2zm.4 6.8c-.8 0-1.4-.3-1.8-.9-.4-.6-.6-1.4-.6-2.4 0-1 .2-1.8.6-2.4.4-.6 1-.9 1.8-.9.8 0 1.4.3 1.8.9.4.6.6 1.4.6 2.4 0 1-.2 1.8-.6 2.4-.4.6-1 .9-1.8.9z" fill="#E61C24"/>
+      <path d="M68.2 5.5v12.8h3.2v-5.2l3.4 5.2h3.8l-4.1-6.1 3.8-6.7h-3.8l-3.2 5.6V5.5h-3.2z" fill="#E61C24"/>
+      <path d="M83.4 5.5v12.8h3.2V5.2h-3.2v.3z" fill="#E61C24"/>
+      <path d="M91.2 5.5v12.8h3.2v-5.2l3.4 5.2h3.8l-4.1-6.1 3.8-6.7h-3.8l-3.2 5.6V5.5h-3.2z" fill="#E61C24"/>
+    </svg>
+  ),
   // PayPal - Official Double-P Monogram
   PYPL: (cls) => (
     <svg viewBox="0 0 24 24" fill="none" className={cls} xmlns="http://www.w3.org/2000/svg">
