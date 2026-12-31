@@ -440,7 +440,7 @@ export const KNOWN_CATALOG_PRICES: Record<string, number> = {
   SLB: 48.67,
   SMCI: 24.68,
   SNA: 366.25,
-  SNDK: 774.97,
+  SNDK: 83.33,
   SNOW: 277.65,
   SNPS: 432.68,
   SO: 94.12,
